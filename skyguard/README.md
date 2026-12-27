@@ -67,3 +67,39 @@ streamlit run app.py
 ```
 
 Open the local URL printed by Streamlit (typically `http://localhost:8501`) in your browser.
+
+---
+
+## Milestone 4 — Agentic Reasoning Architecture
+
+### Agent Components
+- **`agents/security_analyst_agent.py` (`SecurityAnalystAgent`):** Public entry point (`ask(question)`) coordinating the workflow.
+- **`engine/agent_workflow.py` (`AgentWorkflow`):** Orchestrates question understanding, tool selection, database retrieval, grounded reasoning, and conversation memory updates.
+- **`agents/retrieval_agent.py` (`RetrievalAgent`):** Executes only the selected parameterized SQLite tools.
+- **`agents/tools.py` (`AgentToolkit`):** Safe, read-only, parameterized SQLite tools (`search_events`, `search_alerts`, `get_entity_history`, `search_vision_observations`, `get_incident_timeline`, `get_database_summary`). Arbitrary LLM-generated SQL is never executed.
+- **`agents/reasoning_agent.py` (`ReasoningAgent`):** Analyzes retrieved records, distinguishes confirmed vs. unconfirmed identities and `unusual_activity` vs. `security_threat`, formats structured evidence-backed answers, and accepts an optional `llm_synthesizer` callback.
+- **`agents/conversation_memory.py` (`ConversationMemory`):** Tracks session turns and entity/zone/alert context to resolve follow-up questions (e.g., *"Which one appeared most frequently?"* → *"Where was it observed?"*) while always retrieving factual answers from SQLite.
+
+### Retrieval Workflow
+```text
+User Question
+   ↓
+Question Understanding & Follow-up Resolution (ConversationMemory)
+   ↓
+Tool Selection (AgentWorkflow.identify_tools)
+   ↓
+Parameterized SQLite Retrieval (RetrievalAgent + AgentToolkit)
+   ↓
+Grounded Reasoning & Evidence Verification (ReasoningAgent)
+   ↓
+Structured Response (Direct Answer, Observations, Event/Alert IDs, Limitations, Recommendation)
+```
+
+### Model & Runtime Assumptions
+- Works **100% offline** using deterministic SQL-backed reasoning with zero paid external APIs or IDE model dependencies.
+- Optionally supports an injected `llm_synthesizer(question, grounded_context)` callable for natural-language phrasing over already-retrieved evidence.
+
+### Known Limitations
+- Intent parsing uses deterministic keyword/pattern matching; complex multi-clause queries outside supported patterns may require follow-up phrasing.
+- Conversation memory is session-scoped in memory and resets when a new `SecurityAnalystAgent` instance is created.
+- SKYGUARD never executes physical-world drone actions and clearly marks synthetic observations (`is_synthetic=True`) and offline VisDrone vision samples.
