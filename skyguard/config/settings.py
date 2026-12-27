@@ -1,5 +1,6 @@
 """Central configuration settings for the SKYGUARD platform."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 BASE_DIR: Path = Path(__file__).resolve().parent.parent
@@ -7,6 +8,7 @@ DATA_DIR: Path = BASE_DIR / "data"
 
 SIMULATED_FRAMES_PATH: Path = DATA_DIR / "simulated_frames.json"
 TELEMETRY_PATH: Path = DATA_DIR / "telemetry.json"
+DB_PATH: Path = DATA_DIR / "skyguard.db"
 
 APP_TITLE: str = "SKYGUARD — Agentic Drone Security Intelligence"
 APP_SUBTITLE: str = "Milestone 1: Simulated Perimeter Monitoring & Telemetry Foundation"
@@ -24,8 +26,32 @@ MONITORING_ZONES: list[str] = [
     "Parking Lot",
 ]
 
+RESTRICTED_ZONES: list[str] = [
+    "Main Gate",
+    "Warehouse Loading Bay",
+    "North Perimeter",
+]
+
 OBJECT_CATEGORIES: list[str] = [
     "vehicle",
     "person",
     "none",
 ]
+
+
+@dataclass(frozen=True)
+class AlertConfig:
+    """Configurable thresholds for the Milestone 2 rule-based alert engine."""
+
+    evaluation_timezone: str = "Asia/Kolkata"
+    midnight_hours: tuple[int, ...] = (23, 0, 1)
+    loitering_min_observations: int = 3
+    loitering_min_duration_minutes: float = 15.0
+    loitering_max_gap_minutes: float = 30.0
+    restricted_person_min_observations: int = 2
+    unusual_vehicle_min_observations: int = 2
+    telemetry_min_battery_pct: float = 20.0
+    telemetry_max_altitude_m: float = 120.0
+    telemetry_min_signal_dbm: int = -85
+    telemetry_max_timestamp_skew_seconds: float = 5.0
+

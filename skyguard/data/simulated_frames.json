@@ -19,6 +19,7 @@
         {
           "category": "vehicle",
           "label": "security_patrol_suv",
+          "synthetic_entity_id": "SYN-VEH-PATROL-01",
           "attributes": {"color": "white", "type": "suv"},
           "confidence": 0.95
         }
@@ -38,6 +39,7 @@
         {
           "category": "person",
           "label": "unknown_pedestrian",
+          "synthetic_entity_id": "SYN-PER-GATE-01",
           "attributes": {"clothing": "dark_jacket"},
           "confidence": 0.91
         }
@@ -57,6 +59,7 @@
         {
           "category": "person",
           "label": "unknown_pedestrian",
+          "synthetic_entity_id": "SYN-PER-GATE-01",
           "attributes": {"clothing": "dark_jacket"},
           "confidence": 0.89
         }
@@ -76,6 +79,7 @@
         {
           "category": "vehicle",
           "label": "security_patrol_suv",
+          "synthetic_entity_id": "SYN-VEH-PATROL-01",
           "attributes": {"color": "white", "type": "suv"},
           "confidence": 0.96
         }
@@ -95,6 +99,7 @@
         {
           "category": "person",
           "label": "unknown_pedestrian",
+          "synthetic_entity_id": "SYN-PER-GATE-01",
           "attributes": {"clothing": "dark_jacket"},
           "confidence": 0.92
         }
@@ -114,6 +119,7 @@
         {
           "category": "person",
           "label": "unknown_pedestrian",
+          "synthetic_entity_id": "SYN-PER-GATE-01",
           "attributes": {"clothing": "dark_jacket"},
           "confidence": 0.90
         }
@@ -133,6 +139,7 @@
         {
           "category": "vehicle",
           "label": "blue_pickup_truck",
+          "synthetic_entity_id": "SYN-VEH-BLUE-TRUCK-01",
           "attributes": {"color": "blue", "type": "pickup_truck"},
           "confidence": 0.93
         }
@@ -176,6 +183,7 @@
         {
           "category": "vehicle",
           "label": "blue_pickup_truck",
+          "synthetic_entity_id": "SYN-VEH-BLUE-TRUCK-01",
           "attributes": {"color": "blue", "type": "pickup_truck"},
           "confidence": 0.91
         }
@@ -226,6 +234,7 @@
         {
           "category": "vehicle",
           "label": "delivery_van",
+          "synthetic_entity_id": "SYN-VEH-VAN-01",
           "attributes": {"color": "silver", "type": "van"},
           "confidence": 0.97
         }
@@ -283,6 +292,7 @@
         {
           "category": "vehicle",
           "label": "delivery_van",
+          "synthetic_entity_id": "SYN-VEH-VAN-01",
           "attributes": {"color": "silver", "type": "van"},
           "confidence": 0.96
         }
@@ -321,6 +331,7 @@
         {
           "category": "vehicle",
           "label": "parked_sedan",
+          "synthetic_entity_id": "SYN-VEH-SEDAN-01",
           "attributes": {"color": "gray", "type": "sedan"},
           "confidence": 0.90
         }
@@ -340,6 +351,7 @@
         {
           "category": "vehicle",
           "label": "blue_pickup_truck",
+          "synthetic_entity_id": "SYN-VEH-BLUE-TRUCK-01",
           "attributes": {"color": "blue", "type": "pickup_truck"},
           "confidence": 0.94
         }
@@ -390,6 +402,7 @@
         {
           "category": "vehicle",
           "label": "parked_sedan",
+          "synthetic_entity_id": "SYN-VEH-SEDAN-01",
           "attributes": {"color": "gray", "type": "sedan"},
           "confidence": 0.95
         }
