@@ -1,0 +1,433 @@
+{
+  "metadata": {
+    "dataset_name": "skyguard_synthetic_patrol_v1",
+    "is_synthetic": true,
+    "data_source": "synthetic_simulation",
+    "description": "Synthetic simulated drone video frame descriptions for SKYGUARD Milestone 1. Not real drone detections.",
+    "total_frames": 24,
+    "drone_ids": ["SG-DRONE-01", "SG-DRONE-02"]
+  },
+  "frames": [
+    {
+      "frame_id": "FRM-0001",
+      "telemetry_id": "TEL-0001",
+      "timestamp": "2026-12-26T23:45:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Main Gate",
+      "frame_description": "White security patrol SUV approaching and entering through the Main Gate barrier with headlights on.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "security_patrol_suv",
+          "attributes": {"color": "white", "type": "suv"},
+          "confidence": 0.95
+        }
+      ],
+      "activity": "vehicle_entering",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0002",
+      "telemetry_id": "TEL-0002",
+      "timestamp": "2026-12-26T23:52:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Main Gate",
+      "frame_description": "Unidentified person wearing a dark jacket loitering near the Main Gate pedestrian barrier.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "unknown_pedestrian",
+          "attributes": {"clothing": "dark_jacket"},
+          "confidence": 0.91
+        }
+      ],
+      "activity": "person_loitering",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0003",
+      "telemetry_id": "TEL-0003",
+      "timestamp": "2026-12-27T00:04:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Main Gate",
+      "frame_description": "Person in a dark jacket pacing slowly along the outer perimeter wall beside the Main Gate.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "unknown_pedestrian",
+          "attributes": {"clothing": "dark_jacket"},
+          "confidence": 0.89
+        }
+      ],
+      "activity": "person_pacing",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0004",
+      "telemetry_id": "TEL-0004",
+      "timestamp": "2026-12-27T00:08:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "Main Gate",
+      "frame_description": "White security patrol SUV exiting the Main Gate onto the outer access road.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "security_patrol_suv",
+          "attributes": {"color": "white", "type": "suv"},
+          "confidence": 0.96
+        }
+      ],
+      "activity": "vehicle_leaving",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0005",
+      "telemetry_id": "TEL-0005",
+      "timestamp": "2026-12-27T00:14:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Main Gate",
+      "frame_description": "Person in a dark jacket standing stationary next to the Main Gate access keypad post.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "unknown_pedestrian",
+          "attributes": {"clothing": "dark_jacket"},
+          "confidence": 0.92
+        }
+      ],
+      "activity": "person_loitering",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0006",
+      "telemetry_id": "TEL-0006",
+      "timestamp": "2026-12-27T00:24:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Main Gate",
+      "frame_description": "Person in a dark jacket inspecting the Main Gate turnstile before walking east along the fence.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "unknown_pedestrian",
+          "attributes": {"clothing": "dark_jacket"},
+          "confidence": 0.90
+        }
+      ],
+      "activity": "person_loitering",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0007",
+      "telemetry_id": "TEL-0007",
+      "timestamp": "2026-12-27T00:32:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "North Perimeter",
+      "frame_description": "Blue pickup truck idling on the service track outside the North Perimeter fence.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "blue_pickup_truck",
+          "attributes": {"color": "blue", "type": "pickup_truck"},
+          "confidence": 0.93
+        }
+      ],
+      "activity": "vehicle_idling",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0008",
+      "telemetry_id": "TEL-0008",
+      "timestamp": "2026-12-27T01:10:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "East Fence",
+      "frame_description": "Routine night sweep of the East Fence corridor; perimeter intact with no people or vehicles present.",
+      "detected_objects": [],
+      "activity": "routine_patrol_clear",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0009",
+      "telemetry_id": "TEL-0009",
+      "timestamp": "2026-12-27T01:50:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "Parking Lot",
+      "frame_description": "Overnight aerial view of the Parking Lot; lighting normal and no movement detected.",
+      "detected_objects": [],
+      "activity": "routine_patrol_clear",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0010",
+      "telemetry_id": "TEL-0010",
+      "timestamp": "2026-12-27T02:15:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Warehouse Loading Bay",
+      "frame_description": "Blue pickup truck driving slowly past the Warehouse Loading Bay apron with headlights dimmed.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "blue_pickup_truck",
+          "attributes": {"color": "blue", "type": "pickup_truck"},
+          "confidence": 0.91
+        }
+      ],
+      "activity": "vehicle_passing",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0011",
+      "telemetry_id": "TEL-0011",
+      "timestamp": "2026-12-27T03:30:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "North Perimeter",
+      "frame_description": "Clear North Perimeter fence line during scheduled 03:30 patrol; no activity observed.",
+      "detected_objects": [],
+      "activity": "routine_patrol_clear",
+      "lighting": "night_ir",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0012",
+      "telemetry_id": "TEL-0012",
+      "timestamp": "2026-12-27T05:00:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Main Gate",
+      "frame_description": "Uniformed facility security guard conducting a scheduled foot inspection at the Main Gate booth.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "security_guard",
+          "attributes": {"clothing": "uniform"},
+          "confidence": 0.95
+        }
+      ],
+      "activity": "scheduled_guard_patrol",
+      "lighting": "dawn",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0013",
+      "telemetry_id": "TEL-0013",
+      "timestamp": "2026-12-27T06:15:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "Warehouse Loading Bay",
+      "frame_description": "Silver commercial delivery van entering the Warehouse Loading Bay and backing toward Dock 2.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "delivery_van",
+          "attributes": {"color": "silver", "type": "van"},
+          "confidence": 0.97
+        }
+      ],
+      "activity": "vehicle_entering",
+      "lighting": "dawn",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0014",
+      "telemetry_id": "TEL-0014",
+      "timestamp": "2026-12-27T06:28:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "Warehouse Loading Bay",
+      "frame_description": "Two warehouse staff members in high-visibility vests unloading pallets near Warehouse Loading Bay Dock 2.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "warehouse_worker",
+          "attributes": {"clothing": "high_vis_vest", "count": 2},
+          "confidence": 0.94
+        }
+      ],
+      "activity": "warehouse_unloading",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0015",
+      "telemetry_id": "TEL-0015",
+      "timestamp": "2026-12-27T06:45:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Warehouse Loading Bay",
+      "frame_description": "Single warehouse worker pushing a handcart between the Warehouse Loading Bay roller doors.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "warehouse_worker",
+          "attributes": {"clothing": "high_vis_vest", "count": 1},
+          "confidence": 0.93
+        }
+      ],
+      "activity": "warehouse_operations",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0016",
+      "telemetry_id": "TEL-0016",
+      "timestamp": "2026-12-27T07:05:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Warehouse Loading Bay",
+      "frame_description": "Silver commercial delivery van leaving the Warehouse Loading Bay toward the Main Gate exit.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "delivery_van",
+          "attributes": {"color": "silver", "type": "van"},
+          "confidence": 0.96
+        }
+      ],
+      "activity": "vehicle_leaving",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0017",
+      "telemetry_id": "TEL-0017",
+      "timestamp": "2026-12-27T08:10:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "East Fence",
+      "frame_description": "Daytime groundskeeping worker trimming vegetation along the inside of the East Fence.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "maintenance_staff",
+          "attributes": {"clothing": "workwear"},
+          "confidence": 0.92
+        }
+      ],
+      "activity": "routine_maintenance",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0018",
+      "telemetry_id": "TEL-0018",
+      "timestamp": "2026-12-27T09:00:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Parking Lot",
+      "frame_description": "Routine morning sweep of the employee Parking Lot; parked vehicles aligned in designated bays.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "parked_sedan",
+          "attributes": {"color": "gray", "type": "sedan"},
+          "confidence": 0.90
+        }
+      ],
+      "activity": "normal_parking",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0019",
+      "telemetry_id": "TEL-0019",
+      "timestamp": "2026-12-27T09:40:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "Main Gate",
+      "frame_description": "Blue pickup truck observed parked on the shoulder of the Main Gate visitor approach road.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "blue_pickup_truck",
+          "attributes": {"color": "blue", "type": "pickup_truck"},
+          "confidence": 0.94
+        }
+      ],
+      "activity": "vehicle_parked",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0020",
+      "telemetry_id": "TEL-0020",
+      "timestamp": "2026-12-27T10:15:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Warehouse Loading Bay",
+      "frame_description": "Facility technician with a ladder inspecting exterior floodlights near the Warehouse Loading Bay.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "maintenance_staff",
+          "attributes": {"clothing": "high_vis_vest"},
+          "confidence": 0.93
+        }
+      ],
+      "activity": "routine_maintenance",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0021",
+      "telemetry_id": "TEL-0021",
+      "timestamp": "2026-12-27T11:00:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "North Perimeter",
+      "frame_description": "Midday aerial pass over the North Perimeter fence line; clear visibility with no detections.",
+      "detected_objects": [],
+      "activity": "routine_patrol_clear",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0022",
+      "telemetry_id": "TEL-0022",
+      "timestamp": "2026-12-27T11:30:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "Parking Lot",
+      "frame_description": "Dark gray sedan departing the Parking Lot and exiting through the Main Gate lane.",
+      "detected_objects": [
+        {
+          "category": "vehicle",
+          "label": "parked_sedan",
+          "attributes": {"color": "gray", "type": "sedan"},
+          "confidence": 0.95
+        }
+      ],
+      "activity": "vehicle_leaving",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0023",
+      "telemetry_id": "TEL-0023",
+      "timestamp": "2026-12-27T12:30:00+00:00",
+      "drone_id": "SG-DRONE-02",
+      "zone": "Main Gate",
+      "frame_description": "Afternoon security guard arriving at the Main Gate booth for scheduled shift handover.",
+      "detected_objects": [
+        {
+          "category": "person",
+          "label": "security_guard",
+          "attributes": {"clothing": "uniform"},
+          "confidence": 0.96
+        }
+      ],
+      "activity": "scheduled_guard_patrol",
+      "lighting": "daylight",
+      "is_synthetic": true
+    },
+    {
+      "frame_id": "FRM-0024",
+      "telemetry_id": "TEL-0024",
+      "timestamp": "2026-12-27T13:15:00+00:00",
+      "drone_id": "SG-DRONE-01",
+      "zone": "East Fence",
+      "frame_description": "Routine midday sweep along the East Fence; no personnel, vehicles, or obstructions detected.",
+      "detected_objects": [],
+      "activity": "routine_patrol_clear",
+      "lighting": "daylight",
+      "is_synthetic": true
+    }
+  ]
+}
