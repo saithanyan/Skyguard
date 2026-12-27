@@ -9,6 +9,20 @@ DATA_DIR: Path = BASE_DIR / "data"
 SIMULATED_FRAMES_PATH: Path = DATA_DIR / "simulated_frames.json"
 TELEMETRY_PATH: Path = DATA_DIR / "telemetry.json"
 DB_PATH: Path = DATA_DIR / "skyguard.db"
+VISION_SAMPLES_DIR: Path = DATA_DIR / "vision_samples"
+VISION_MANIFEST_PATH: Path = VISION_SAMPLES_DIR / "manifest.json"
+
+CLIP_MODEL_NAME: str = "openai/clip-vit-base-patch32"
+BLIP_MODEL_NAME: str = "Salesforce/blip-image-captioning-base"
+
+DEFAULT_CLIP_CANDIDATES: list[str] = [
+    "aerial view of vehicles moving on a road or intersection",
+    "aerial view of parked cars in a parking lot",
+    "aerial view of pedestrians walking near buildings",
+    "aerial view of a commercial warehouse or industrial facility",
+    "aerial view of an open road with minimal traffic",
+    "aerial view of a truck or delivery vehicle",
+]
 
 APP_TITLE: str = "SKYGUARD — Agentic Drone Security Intelligence"
 APP_SUBTITLE: str = "Milestone 1: Simulated Perimeter Monitoring & Telemetry Foundation"

@@ -104,6 +104,18 @@ class SkyguardDatabase:
                     is_synthetic INTEGER NOT NULL DEFAULT 1
                 );
 
+                CREATE TABLE IF NOT EXISTS vision_observations (
+                    vision_id TEXT PRIMARY KEY,
+                    image_id TEXT NOT NULL,
+                    image_path TEXT NOT NULL,
+                    caption TEXT NOT NULL,
+                    clip_candidates_json TEXT NOT NULL,
+                    top_matching_description TEXT NOT NULL,
+                    model_name TEXT NOT NULL,
+                    analysis_timestamp TEXT NOT NULL,
+                    is_synthetic INTEGER NOT NULL DEFAULT 0
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_frames_timestamp ON frames(timestamp);
                 CREATE INDEX IF NOT EXISTS idx_frames_zone ON frames(zone);
                 CREATE INDEX IF NOT EXISTS idx_telemetry_timestamp ON telemetry(timestamp);
@@ -115,6 +127,8 @@ class SkyguardDatabase:
                 CREATE INDEX IF NOT EXISTS idx_tracked_entities_category ON tracked_entities(object_category);
                 CREATE INDEX IF NOT EXISTS idx_alerts_timestamp ON alerts(timestamp);
                 CREATE INDEX IF NOT EXISTS idx_alerts_zone ON alerts(zone);
+                CREATE INDEX IF NOT EXISTS idx_vision_image_id ON vision_observations(image_id);
+                CREATE INDEX IF NOT EXISTS idx_vision_timestamp ON vision_observations(analysis_timestamp);
                 """
             )
             cols = {
@@ -396,9 +410,72 @@ class SkyguardDatabase:
             results.append(item)
         return results
 
+    def upsert_vision_observation(self, obs: dict[str, Any]) -> None:
+        """Insert or update a single vision observation record."""
+        self.upsert_vision_observations([obs])
+
+    def upsert_vision_observations(self, observations: list[dict[str, Any]]) -> None:
+        """Insert or update vision observation records from BLIP + CLIP analysis."""
+        rows = [
+            (
+                o["vision_id"],
+                o["image_id"],
+                o["image_path"],
+                o["caption"],
+                json.dumps(o.get("clip_candidates", [])),
+                o["top_matching_description"],
+                o["model_name"],
+                o["analysis_timestamp"],
+                int(bool(o.get("is_synthetic", False))),
+            )
+            for o in observations
+        ]
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO vision_observations (
+                    vision_id, image_id, image_path, caption, clip_candidates_json,
+                    top_matching_description, model_name, analysis_timestamp, is_synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+
+    def query_vision_observations(
+        self,
+        image_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Query stored vision observations, optionally filtered by image_id."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if image_id:
+            clauses.append("image_id = ?")
+            params.append(image_id)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"SELECT * FROM vision_observations {where_sql} ORDER BY analysis_timestamp ASC"
+
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["clip_candidates"] = json.loads(item.pop("clip_candidates_json"))
+            item["is_synthetic"] = bool(item["is_synthetic"])
+            results.append(item)
+        return results
+
     def get_table_counts(self) -> dict[str, int]:
         """Return row counts for all core tables."""
-        tables = ("frames", "telemetry", "tracked_entities", "events", "alerts")
+        tables = (
+            "frames",
+            "telemetry",
+            "tracked_entities",
+            "events",
+            "alerts",
+            "vision_observations",
+        )
         counts: dict[str, int] = {}
         with self._connect() as conn:
             for table in tables:
