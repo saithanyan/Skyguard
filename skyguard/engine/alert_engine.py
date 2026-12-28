@@ -46,13 +46,23 @@ class AlertEngine:
         """Convert a UTC-stored timestamp to the configured evaluation timezone."""
         return _parse_utc(ts).astimezone(self.eval_tz)
 
-    def evaluate(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def evaluate(
+        self,
+        events: list[dict[str, Any]],
+        id_prefix: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Run all alert rules on tracked events and return structured alerts."""
         alerts: list[dict[str, Any]] = []
         alerts.extend(self._check_midnight_main_gate_loitering(events))
         alerts.extend(self._check_restricted_zone_unidentified_person(events))
         alerts.extend(self._check_unusual_vehicle_activity(events))
         alerts.extend(self._check_telemetry_operational_alerts(events))
+
+        if id_prefix:
+            prefix = f"{id_prefix}::"
+            for alert in alerts:
+                if not alert["alert_id"].startswith(prefix):
+                    alert["alert_id"] = f"{prefix}{alert['alert_id']}"
 
         alerts.sort(key=lambda a: (a["timestamp"], a["rule_name"], a["zone"], a["alert_id"]))
         return alerts

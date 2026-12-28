@@ -5,14 +5,20 @@ from __future__ import annotations
 from typing import Any
 
 from agents.tools import AgentToolkit
+from config.settings import DEFAULT_MISSION_ID
 from database.db import SkyguardDatabase
 
 
 class RetrievalAgent:
-    """Executes selected database tools and aggregates grounded evidence."""
+    """Executes selected mission-isolated database tools and aggregates grounded evidence."""
 
-    def __init__(self, db: SkyguardDatabase) -> None:
-        self.toolkit = AgentToolkit(db)
+    def __init__(
+        self,
+        db: SkyguardDatabase,
+        mission_id: str = DEFAULT_MISSION_ID,
+    ) -> None:
+        self.mission_id = mission_id
+        self.toolkit = AgentToolkit(db, mission_id=mission_id)
 
     def retrieve(self, query_plan: dict[str, Any]) -> dict[str, Any]:
         """Run the tools specified in `query_plan` and return collected evidence."""

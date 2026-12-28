@@ -1,0 +1,22 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+# Environment and secrets
+.env
+.env.*
+!.env.example
+# Local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.db-*
+*.bak
+*.bak.*
+# Model weights and generated files
+*.pt
+*.pth
+*.onnx
+.DS_Store

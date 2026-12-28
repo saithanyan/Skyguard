@@ -1,0 +1,4 @@
+from dashboard.page_runner import run_operational_page
+from dashboard.views_intel import render_security_analyst_page
+
+run_operational_page(render_security_analyst_page)

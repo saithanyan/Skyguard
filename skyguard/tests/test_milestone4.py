@@ -60,7 +60,7 @@ def test_vehicle_history_query(tmp_path: Path) -> None:
 
     res = agent.ask("What vehicles appeared today?")
     assert len(res["supporting_event_ids"]) >= 8
-    assert "blue_pickup_truck" in " ".join(res["relevant_observations"])
+    assert "blue pickup truck" in " ".join(res["relevant_observations"]).lower()
     assert "synthetic" in res["confidence_and_limitations"].lower()
 
 
@@ -79,7 +79,7 @@ def test_entity_history_retrieval(tmp_path: Path) -> None:
     agent = SecurityAnalystAgent(db=db)
 
     res = agent.ask("Show history for blue truck.")
-    assert "blue_pickup_truck" in res["direct_answer"]
+    assert "blue pickup truck" in res["direct_answer"].lower()
     assert len(res["supporting_event_ids"]) == 3
 
 
@@ -111,7 +111,7 @@ def test_follow_up_conversation_context(tmp_path: Path) -> None:
     assert len(r1["supporting_event_ids"]) >= 8
 
     r2 = agent.ask("Which one appeared most frequently?")
-    assert "blue_pickup_truck" in r2["direct_answer"]
+    assert "blue pickup truck" in r2["direct_answer"].lower()
     assert "3 time(s)" in r2["direct_answer"]
 
     r3 = agent.ask("Where was it observed?")

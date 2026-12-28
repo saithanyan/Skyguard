@@ -55,6 +55,20 @@ _DOMAIN_KEYWORDS = (
     "observed",
     "appeared",
     "security",
+    "night",
+    "patrol",
+    "suspicious",
+    "operational",
+    "issues",
+    "investigate",
+    "first",
+    "before",
+    "after",
+    "operating",
+    "normally",
+    "battery",
+    "signal",
+    "health",
 )
 
 
@@ -70,9 +84,11 @@ class AgentWorkflow:
         self.retrieval_agent = retrieval_agent
         self.reasoning_agent = reasoning_agent
         self.memory = memory
+        self.mission_id = retrieval_agent.mission_id
 
     def run(self, question: str) -> dict[str, Any]:
         """Execute the full Milestone 4 reasoning workflow for a user question."""
+        self.memory.ensure_mission(self.retrieval_agent.mission_id)
         intent = self.understand_question(question)
         tools = self.identify_tools(intent)
         query_plan = {"tools": tools, "filters": intent["filters"]}
@@ -150,6 +166,20 @@ class AgentWorkflow:
                 filters["severity"] = sev.upper()
                 break
 
+        # Detect explicit unknown location phrases on monitoring queries (e.g. "What happened on the rooftop helipad?")
+        if "zone" not in filters and any(
+            w in q_lower
+            for w in ("happened", "observed", "seen", "activity", "activities", "anything", "patrol", "alert", "vehicle", "person")
+        ):
+            loc_match = re.search(
+                r"\b(?:on|at|in|near)\s+(?:the\s+)?([a-z][a-z0-9\s]{2,30}?)(?:\?|$|\b(?:today|tonight|yesterday|last)\b)",
+                q_lower,
+            )
+            if loc_match:
+                candidate_loc = loc_match.group(1).strip()
+                if candidate_loc not in ("night patrol", "first analysed image", "first analyzed image", "patrol", "database"):
+                    filters["unknown_zone"] = candidate_loc
+                    filters["zone"] = candidate_loc
         # Explicit IDs
         trk_match = re.search(r"\b(TRK-(?:U-)?\d{4})\b", question, re.IGNORECASE)
         if trk_match:
@@ -162,6 +192,11 @@ class AgentWorkflow:
         vis_match = re.search(r"\b(VIS-\d{4})\b", question, re.IGNORECASE)
         if vis_match:
             filters["image_id"] = vis_match.group(1).upper()
+        elif "first" in q_lower and any(w in q_lower for w in ("image", "vision", "analysed", "analyzed")):
+            filters["image_id"] = "VIS-0001"
+
+        if "night" in q_lower or "midnight" in q_lower:
+            filters["night_only"] = True
 
         # Resolve conversational follow-up references ("it", "which one", "there", etc.)
         resolved_filters = self.memory.resolve_follow_up(question, filters)
@@ -178,11 +213,28 @@ class AgentWorkflow:
             intent_type = "database_summary"
         elif any(w in q_lower for w in ("vision", "blip", "clip", "caption", "image")) or "image_id" in resolved_filters:
             intent_type = "vision_query"
-        elif any(w in q_lower for w in ("timeline", "chronological", "sequence", "incident")):
+        elif any(
+            w in q_lower
+            for w in (
+                "operational issue",
+                "operational issues",
+                "drone health",
+                "telemetry issue",
+                "operating normally",
+                "battery",
+                "signal",
+            )
+        ):
+            intent_type = "operational_query"
+        elif any(w in q_lower for w in ("investigate first", "priority", "prioritize", "what should the security team")):
+            intent_type = "priority_query"
+        elif any(w in q_lower for w in ("timeline", "chronological", "sequence", "incident", "before and after")):
             intent_type = "timeline_query"
-        elif any(w in q_lower for w in ("alert", "alerts", "severity", "why was", "loitering")) or "alert_id" in resolved_filters:
+        elif any(w in q_lower for w in ("alert", "alerts", "severity", "why was", "loitering", "suspicious")) or "alert_id" in resolved_filters:
             intent_type = "alert_query"
-        elif any(w in q_lower for w in ("most frequent", "most often", "which one", "repeated", "how many times")):
+        elif any(w in q_lower for w in ("how many times", "how many observations", "count of")):
+            intent_type = "count_query"
+        elif any(w in q_lower for w in ("most frequent", "most often", "which one", "repeated")):
             intent_type = "frequency_query"
         else:
             intent_type = "general_query"
@@ -190,6 +242,7 @@ class AgentWorkflow:
         return {
             "intent_type": intent_type,
             "filters": resolved_filters,
+            "question_lower": q_lower,
         }
 
     @staticmethod
@@ -206,11 +259,19 @@ class AgentWorkflow:
             return ["search_vision_observations"]
         if intent_type == "timeline_query":
             return ["get_incident_timeline"]
+        if intent_type == "operational_query":
+            return ["search_alerts", "search_events"]
+        if intent_type == "priority_query":
+            return ["search_alerts", "get_entity_history"]
         if intent_type == "alert_query":
+            if "suspicious" in (intent.get("question_lower") or ""):
+                return ["search_alerts", "search_events"]
             return ["search_alerts"]
-        if intent_type == "frequency_query":
+        if intent_type in ("frequency_query", "count_query"):
             return ["get_entity_history", "search_events"]
 
+        if filters.get("unknown_zone"):
+            return ["search_events", "search_alerts"]
         if filters.get("track_id") or filters.get("object_label") or filters.get("object_category"):
             return ["search_events", "get_entity_history"]
         return ["search_events", "get_entity_history", "search_alerts"]

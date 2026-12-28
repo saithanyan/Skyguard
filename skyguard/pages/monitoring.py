@@ -1,0 +1,4 @@
+from dashboard.page_runner import run_operational_page
+from dashboard.views_ops import render_monitoring_page
+
+run_operational_page(render_monitoring_page)

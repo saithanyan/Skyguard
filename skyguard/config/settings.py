@@ -9,6 +9,8 @@ DATA_DIR: Path = BASE_DIR / "data"
 SIMULATED_FRAMES_PATH: Path = DATA_DIR / "simulated_frames.json"
 TELEMETRY_PATH: Path = DATA_DIR / "telemetry.json"
 DB_PATH: Path = DATA_DIR / "skyguard.db"
+MISSIONS_DIR: Path = DATA_DIR / "missions"
+DEFAULT_MISSION_ID: str = "demo-mission-01"
 VISION_SAMPLES_DIR: Path = DATA_DIR / "vision_samples"
 VISION_MANIFEST_PATH: Path = VISION_SAMPLES_DIR / "manifest.json"
 

@@ -51,15 +51,29 @@ class EventProcessor:
         self,
         frames: list[dict[str, Any]],
         telemetry_records: list[dict[str, Any]],
+        id_prefix: str | None = None,
     ) -> dict[str, Any]:
         """Correlate frames with telemetry and emit structured events.
 
         Handles duplicate frame IDs, missing/incomplete telemetry, and timestamp
         mismatches without silently discarding frame observations.
         """
+        def _ns(raw_id: str | None) -> str | None:
+            if not raw_id or not id_prefix:
+                return raw_id
+            prefix = f"{id_prefix}::"
+            return raw_id if raw_id.startswith(prefix) else f"{prefix}{raw_id}"
+
         telemetry_by_frame_id: dict[str, dict[str, Any]] = {}
         telemetry_by_id: dict[str, dict[str, Any]] = {}
-        for tel in telemetry_records:
+        namespaced_telemetry: list[dict[str, Any]] = []
+        for raw_tel in telemetry_records:
+            tel = dict(raw_tel)
+            if id_prefix:
+                tel["telemetry_id"] = _ns(tel["telemetry_id"])
+                if tel.get("frame_id"):
+                    tel["frame_id"] = _ns(tel["frame_id"])
+            namespaced_telemetry.append(tel)
             if tel.get("frame_id"):
                 telemetry_by_frame_id.setdefault(tel["frame_id"], tel)
             if tel.get("telemetry_id"):
@@ -69,7 +83,12 @@ class EventProcessor:
         deduped_frames: list[dict[str, Any]] = []
         duplicate_frame_ids: list[str] = []
 
-        for frame in frames:
+        for raw_frame in frames:
+            frame = dict(raw_frame)
+            if id_prefix:
+                frame["frame_id"] = _ns(frame["frame_id"])
+                if frame.get("telemetry_id"):
+                    frame["telemetry_id"] = _ns(frame["telemetry_id"])
             fid = frame["frame_id"]
             if fid in seen_frame_ids:
                 duplicate_frame_ids.append(fid)
@@ -123,7 +142,7 @@ class EventProcessor:
 
         return {
             "frames": deduped_frames,
-            "telemetry": telemetry_records,
+            "telemetry": namespaced_telemetry,
             "events": events,
             "duplicate_frame_ids": duplicate_frame_ids,
         }

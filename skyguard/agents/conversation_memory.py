@@ -6,6 +6,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from config.settings import DEFAULT_MISSION_ID
+
 
 _FOLLOWUP_ENTITY_PATTERNS = (
     r"\bit\b",
@@ -37,14 +39,27 @@ class ConversationMemory:
     It only supplies entity/zone/category hints for fresh SQLite queries.
     """
 
-    def __init__(self, max_turns: int = 20) -> None:
+    def __init__(
+        self,
+        max_turns: int = 20,
+        mission_id: str = DEFAULT_MISSION_ID,
+    ) -> None:
         self.max_turns = max_turns
+        self.mission_id = mission_id
         self.turns: list[dict[str, Any]] = []
         self.last_category: str | None = None
         self.last_zone: str | None = None
         self.last_track_id: str | None = None
         self.last_entity_label: str | None = None
         self.last_alert_id: str | None = None
+        self.last_evidence_source: str | None = None
+        self.last_video_filename: str | None = None
+
+    def ensure_mission(self, mission_id: str) -> None:
+        """Reset conversation context if the active mission has changed."""
+        if mission_id != self.mission_id:
+            self.clear()
+            self.mission_id = mission_id
 
     def clear(self) -> None:
         """Reset conversation turns and tracked context."""
@@ -54,6 +69,8 @@ class ConversationMemory:
         self.last_track_id = None
         self.last_entity_label = None
         self.last_alert_id = None
+        self.last_evidence_source = None
+        self.last_video_filename = None
 
     def resolve_follow_up(
         self,

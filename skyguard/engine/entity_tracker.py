@@ -16,6 +16,7 @@ class EntityTracker:
     def track_events(
         self,
         events: list[dict[str, Any]],
+        id_prefix: str | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Assign track IDs to events and build tracked entity summaries."""
         sorted_events = sorted(
@@ -43,7 +44,8 @@ class EntityTracker:
             syn_id = event.get("synthetic_entity_id")
             if syn_id:
                 if syn_id not in confirmed_by_syn_id:
-                    track_id = f"TRK-{confirmed_seq:04d}"
+                    base_tid = f"TRK-{confirmed_seq:04d}"
+                    track_id = f"{id_prefix}::{base_tid}" if id_prefix else base_tid
                     confirmed_seq += 1
                     entity = {
                         "track_id": track_id,
@@ -71,7 +73,8 @@ class EntityTracker:
                 event["track_id"] = entity["track_id"]
                 event["tracking_mode"] = "confirmed"
             else:
-                track_id = f"TRK-U-{unconfirmed_seq:04d}"
+                base_tid = f"TRK-U-{unconfirmed_seq:04d}"
+                track_id = f"{id_prefix}::{base_tid}" if id_prefix else base_tid
                 unconfirmed_seq += 1
                 entity = {
                     "track_id": track_id,

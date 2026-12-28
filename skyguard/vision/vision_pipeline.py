@@ -7,16 +7,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from config.settings import DEFAULT_CLIP_CANDIDATES
+from config.settings import DEFAULT_CLIP_CANDIDATES, DEFAULT_MISSION_ID
 from database.db import SkyguardDatabase
 from vision.blip_captioner import BlipCaptioner
 from vision.clip_analyzer import ClipAnalyzer
 from vision.image_loader import load_image
 
 
-def _deterministic_vision_id(image_id: str, model_name: str) -> str:
-    """Create a deterministic vision_id to prevent duplicate analysis rows per image+model."""
-    digest = hashlib.sha1(f"{image_id}|{model_name}".encode("utf-8")).hexdigest()[:10].upper()
+def _deterministic_vision_id(
+    image_id: str,
+    model_name: str,
+    mission_id: str = DEFAULT_MISSION_ID,
+) -> str:
+    """Create a deterministic vision_id scoped by mission, image, and model."""
+    key = (
+        f"{image_id}|{model_name}"
+        if mission_id == DEFAULT_MISSION_ID
+        else f"{mission_id}|{image_id}|{model_name}"
+    )
+    digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:10].upper()
     return f"VIS-OBS-{digest}"
 
 
@@ -40,6 +49,7 @@ class VisionPipeline:
         candidate_descriptions: list[str] | None = None,
         is_synthetic: bool = False,
         persist: bool = True,
+        mission_id: str = DEFAULT_MISSION_ID,
     ) -> dict[str, Any]:
         """Load an image, run BLIP + CLIP, and optionally persist to `vision_observations`."""
         loaded = load_image(image_path)
@@ -54,7 +64,9 @@ class VisionPipeline:
 
         combined_model_name = f"{blip_result['model_name']} + {clip_result['model_name']}"
         record = {
-            "vision_id": _deterministic_vision_id(resolved_image_id, combined_model_name),
+            "vision_id": _deterministic_vision_id(
+                resolved_image_id, combined_model_name, mission_id=mission_id
+            ),
             "image_id": resolved_image_id,
             "image_path": loaded["image_path"],
             "caption": blip_result["caption"],
@@ -66,6 +78,6 @@ class VisionPipeline:
         }
 
         if persist and self.db is not None:
-            self.db.upsert_vision_observation(record)
+            self.db.upsert_vision_observation(record, mission_id=mission_id)
 
         return record

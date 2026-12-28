@@ -103,3 +103,25 @@ Structured Response (Direct Answer, Observations, Event/Alert IDs, Limitations, 
 - Intent parsing uses deterministic keyword/pattern matching; complex multi-clause queries outside supported patterns may require follow-up phrasing.
 - Conversation memory is session-scoped in memory and resets when a new `SecurityAnalystAgent` instance is created.
 - SKYGUARD never executes physical-world drone actions and clearly marks synthetic observations (`is_synthetic=True`) and offline VisDrone vision samples.
+
+---
+
+## Milestone 5 — Unified Security Intelligence Dashboard
+
+### Dashboard Features
+- **A. Security Overview:** Displays total processed frames, events, tracked entities, active alerts, security threat vs. operational alert counts, and latest observation timestamp.
+- **B. Observation Timeline:** Chronological event log joined with drone telemetry (`altitude_m`, `battery_pct`, `flight_mode`), filterable by zone, object category, and time range.
+- **C. Alert Centre:** Color-coded cards distinguishing `security_threat` (red), `unusual_activity` (amber), and `operational` (blue) alerts, with supporting event IDs and per-alert incident timeline inspection.
+- **D. Entity Tracking:** Displays tracked entities, `confirmed` vs. `unconfirmed` status, observation counts, timestamps, and drill-down event history.
+- **E. Vision Intelligence:** Displays offline `VisDrone2019-DET` sample images, BLIP captions, CLIP ranked similarity descriptions, and lazy CPU inference on demand.
+- **F. Security Analyst Chat:** Interactive chat powered by `SecurityAnalystAgent` with session-scoped `ConversationMemory`, clickable example questions, supporting event/alert IDs, and evidence limitations.
+- **G. Incident Timeline:** Unified chronological timeline of events and alerts filterable by zone and time window.
+
+### Configuration
+- `config/settings.py`: Centralizes `DB_PATH` (`data/skyguard.db`), `VISION_SAMPLES_DIR`, `CLIP_MODEL_NAME`, `BLIP_MODEL_NAME`, `RESTRICTED_ZONES`, and `AlertConfig` (including `evaluation_timezone = "Asia/Kolkata"`).
+- `SKYGUARD_DB_PATH` (optional environment variable): Overrides the default SQLite path at runtime.
+
+### Simulated & Offline Data Disclaimer & Limitations
+- Telemetry and frame observations in `data/simulated_frames.json` and `data/telemetry.json` are **synthetic simulated data** (`is_synthetic=True`).
+- Vision sample images in `data/vision_samples/` are offline `VisDrone2019-DET` (`CC BY-NC-SA 3.0`) evaluation images, **not** live drone video streams.
+- CLIP similarity scores are uncalibrated image-text logits, not calibrated probabilities or bounding-box object detection confidences.
