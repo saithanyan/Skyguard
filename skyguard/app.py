@@ -70,15 +70,19 @@ def main() -> None:
 
     try:
         db = get_database()
-        if not st.session_state.get("_sg_startup_backfill_done"):
-            from vision.video_helper import ensure_startup_video_backfill
-
-            ensure_startup_video_backfill(db)
-            st.session_state["_sg_startup_backfill_done"] = True
         active_mid, active_mission, _ = resolve_active_mission(db)
     except Exception as exc:
         st.error(f"Failed to connect to SKYGUARD SQLite database: {exc}")
         return
+
+    if not st.session_state.get("_sg_startup_backfill_done"):
+        try:
+            from vision.video_helper import ensure_startup_video_backfill
+
+            ensure_startup_video_backfill(db)
+        except Exception:
+            pass
+        st.session_state["_sg_startup_backfill_done"] = True
 
     set_active_context(db, active_mid, active_mission)
 
