@@ -7,16 +7,20 @@ from typing import Any, Callable
 
 import streamlit as st
 
-from config.settings import DB_PATH, SIMULATION_NOTICE
+from config.settings import DB_PATH, SIMULATION_NOTICE, get_configured_database_url
 from dashboard.mission_context import resolve_active_mission
 from database.db import SkyguardDatabase
 
 
 def get_database() -> SkyguardDatabase:
-    """Return a read-ready SkyguardDatabase handle without overwriting existing records."""
+    """Return a read-ready SkyguardDatabase handle (PostgreSQL if configured, else SQLite)."""
     configured_path = os.environ.get("SKYGUARD_DB_PATH")
-    db_path = configured_path if configured_path else DB_PATH
-    return SkyguardDatabase(db_path=db_path)
+    if configured_path:
+        return SkyguardDatabase(db_path=configured_path)
+    pg_url = get_configured_database_url()
+    if pg_url:
+        return SkyguardDatabase(database_url=pg_url)
+    return SkyguardDatabase(db_path=DB_PATH)
 
 
 def set_active_context(

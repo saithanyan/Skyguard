@@ -122,7 +122,7 @@ def render_landing_page(
 
     st.divider()
 
-    # Unified Home Upload Experience
+    # Unified Home Evidence Upload
     _render_home_upload_section(db, mission_id, refreshed_mission)
 
     st.divider()
@@ -299,7 +299,7 @@ def _render_home_upload_section(
 
         # 2. Route MP4 files through video_helper.py pipeline and persist
         if video_files:
-            pipeline = _get_lazy_vision_pipeline(str(db.db_path)) if run_vision else None
+            pipeline = _get_lazy_vision_pipeline(str(db.db_path), db.database_url) if run_vision else None
             for idx, (vname, vbytes) in enumerate(video_files, start=1):
                 if not run_vision or pipeline is None:
                     file_statuses.append({"Filename": vname, "Pipeline": "Video Evidence Pipeline", "Status": "Failed", "Details": "Enable BLIP + CLIP vision analysis to process MP4 video evidence."})
@@ -610,26 +610,19 @@ def render_mission_datasets_page(
         loc_html = f'<div style="font-size:0.80rem; color:#60A5FA; margin-top:4px;">Location: {html.escape(loc_txt)}</div>' if loc_txt else ""
 
         st.markdown(
-            f"""
-            <div class="sg-card {card_cls}">
-                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-                    <div>
-                        {active_badge}
-                        {badge_html(status.upper(), tone)}
-                        {badge_html(dataset_type, "blue")}
-                        <strong>{html.escape(m['name'])}</strong>
-                    </div>
-                    <div style="font-size:0.80rem; color:#94A3B8;">Created: {format_timestamp(m.get('created_at'))}</div>
-                </div>
-                {loc_html}
-                <div style="font-size:0.86rem; color:#CBD5E1; margin-top:6px;">{html.escape(m['description'])}</div>
-                <div style="font-size:0.81rem; color:#94A3B8; margin-top:6px;">
-                    Observations: <strong>{m.get('frame_count', 0)}</strong> &bull;
-                    Alerts: <strong>{m.get('alert_count', 0)}</strong> &bull;
-                    Analysed Images: <strong>{m.get('vision_count', 0)}</strong>
-                </div>
-            </div>
-            """,
+            f'<div class="sg-card {card_cls}">'
+            f'<div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">'
+            f'<div>{active_badge}{badge_html(status.upper(), tone)}{badge_html(dataset_type, "blue")} '
+            f'<strong>{html.escape(m["name"])}</strong></div>'
+            f'<div style="font-size:0.80rem; color:#94A3B8;">Created: {format_timestamp(m.get("created_at"))}</div>'
+            f'</div>'
+            f'{loc_html}'
+            f'<div style="font-size:0.86rem; color:#CBD5E1; margin-top:6px;">{html.escape(m["description"])}</div>'
+            f'<div style="font-size:0.81rem; color:#94A3B8; margin-top:6px;">'
+            f'Observations: <strong>{m.get("frame_count", 0)}</strong> &bull; '
+            f'Alerts: <strong>{m.get("alert_count", 0)}</strong> &bull; '
+            f'Analysed Images: <strong>{m.get("vision_count", 0)}</strong>'
+            f'</div></div>',
             unsafe_allow_html=True,
         )
         c_open, c_tech = st.columns([1, 3])

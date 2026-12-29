@@ -50,10 +50,12 @@ from vision.video_helper import (
 
 
 @st.cache_resource
-def _get_lazy_vision_pipeline(_db_path: str):
+def _get_lazy_vision_pipeline(_db_path: str, _database_url: str | None = None):
     """Lazily load BLIP + CLIP VisionPipeline only when explicitly requested by the user."""
     from vision.vision_pipeline import VisionPipeline
 
+    if _database_url:
+        return VisionPipeline(db=SkyguardDatabase(database_url=_database_url))
     return VisionPipeline(db=SkyguardDatabase(db_path=_db_path))
 
 
@@ -370,7 +372,7 @@ def render_vision_intelligence_page(
                 with st.status("Running BLIP and CLIP inference on CPU...", expanded=True) as st_box:
                     try:
                         st.write("Loading pretrained BLIP & CLIP models...")
-                        pipeline = _get_lazy_vision_pipeline(str(db.db_path))
+                        pipeline = _get_lazy_vision_pipeline(str(db.db_path), db.database_url)
                         st.write(f"Analysing {selected['filename']}...")
                         pipeline.analyze_image(
                             img_path,
@@ -575,7 +577,7 @@ def _render_video_evidence_section(
                 with st.status("Analysing uploaded video on CPU...", expanded=True) as vid_status:
                     try:
                         st.write("Decoding MP4, sampling ~1 frame per second, and running BLIP + CLIP...")
-                        pipeline = _get_lazy_vision_pipeline(str(db.db_path))
+                        pipeline = _get_lazy_vision_pipeline(str(db.db_path), db.database_url)
 
                         def _on_vid_progress(cur: int, tot: int, ts_lbl: str) -> None:
                             pct = 20 + int((cur / max(tot, 1)) * 75)

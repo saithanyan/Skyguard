@@ -1,6 +1,7 @@
 """Central configuration settings for the SKYGUARD platform."""
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 BASE_DIR: Path = Path(__file__).resolve().parent.parent
@@ -9,6 +10,22 @@ DATA_DIR: Path = BASE_DIR / "data"
 SIMULATED_FRAMES_PATH: Path = DATA_DIR / "simulated_frames.json"
 TELEMETRY_PATH: Path = DATA_DIR / "telemetry.json"
 DB_PATH: Path = DATA_DIR / "skyguard.db"
+
+
+def get_configured_database_url() -> str | None:
+    """Return SKYGUARD_DATABASE_URL from environment or Streamlit secrets, if configured."""
+    env_url = (os.environ.get("SKYGUARD_DATABASE_URL") or "").strip()
+    if env_url:
+        return env_url
+    try:
+        import streamlit as st
+
+        secret_url = st.secrets.get("SKYGUARD_DATABASE_URL")
+        if isinstance(secret_url, str) and secret_url.strip():
+            return secret_url.strip()
+    except Exception:
+        pass
+    return None
 MISSIONS_DIR: Path = DATA_DIR / "missions"
 DEFAULT_MISSION_ID: str = "demo-mission-01"
 VISION_SAMPLES_DIR: Path = DATA_DIR / "vision_samples"

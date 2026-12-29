@@ -1,4 +1,4 @@
-"""SQLite persistence layer for SKYGUARD with safe mission migration and isolation."""
+"""SQLite and PostgreSQL persistence layer for SKYGUARD with mission isolation."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from config.settings import DB_PATH, DEFAULT_MISSION_ID
+from config.settings import DB_PATH, DEFAULT_MISSION_ID, get_configured_database_url
 
 CORE_DATA_TABLES: tuple[str, ...] = (
     "frames",
@@ -33,15 +33,37 @@ def _validate_mission_id(mission_id: str) -> str:
 
 
 class SkyguardDatabase:
-    """Manages SQLite schema, safe migrations, and mission-isolated queries."""
+    """Manages SQLite/PostgreSQL schema, safe migrations, and mission-isolated queries."""
 
-    def __init__(self, db_path: Path | str = DB_PATH) -> None:
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(
+        self,
+        db_path: Path | str | None = None,
+        database_url: str | None = None,
+        pg_connect: Callable[[str], Any] | None = None,
+    ) -> None:
+        resolved_pg_url = (database_url or "").strip() or (
+            get_configured_database_url() if db_path is None else None
+        )
+        self.database_url: str | None = resolved_pg_url
+        self.pg_connect = pg_connect
+        self.backend: str = "postgres" if self.database_url else "sqlite"
+
+        self.db_path = Path(db_path if db_path is not None else DB_PATH)
+        if self.backend == "sqlite":
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.last_backup_path: Path | None = None
         self.initialize_schema()
 
-    def _connect(self, foreign_keys: bool = True) -> sqlite3.Connection:
+    def _connect(self, foreign_keys: bool = True) -> Any:
+        if self.backend == "postgres":
+            assert self.database_url is not None
+            if self.pg_connect is not None:
+                return self.pg_connect(self.database_url)
+            import psycopg
+            from psycopg.rows import dict_row
+
+            return psycopg.connect(self.database_url, row_factory=dict_row)
+
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         if foreign_keys:
@@ -49,6 +71,47 @@ class SkyguardDatabase:
         else:
             conn.execute("PRAGMA foreign_keys = OFF;")
         return conn
+
+    def _adapt_sql(self, sql: str) -> str:
+        if self.backend == "postgres":
+            return sql.replace("?", "%s")
+        return sql
+
+    def _exec(self, conn: Any, sql: str, params: tuple[Any, ...] | list[Any] = ()) -> Any:
+        return conn.execute(self._adapt_sql(sql), params)
+
+    def _execmany(self, conn: Any, sql: str, rows: list[tuple[Any, ...]]) -> None:
+        if not rows:
+            return
+        adapted = self._adapt_sql(sql)
+        if self.backend == "postgres":
+            with conn.cursor() as cur:
+                cur.executemany(adapted, rows)
+        else:
+            conn.executemany(adapted, rows)
+
+    def _upsert_sql(self, table: str, columns: list[str], pk: str) -> str:
+        cols_csv = ", ".join(columns)
+        placeholders = ", ".join("?" for _ in columns)
+        if self.backend == "postgres":
+            update_cols = [c for c in columns if c != pk]
+            set_clause = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
+            return (
+                f"INSERT INTO {table} ({cols_csv}) VALUES ({placeholders}) "
+                f"ON CONFLICT ({pk}) DO UPDATE SET {set_clause}"
+            )
+        return f"INSERT OR REPLACE INTO {table} ({cols_csv}) VALUES ({placeholders})"
+
+    @staticmethod
+    def _scalar(row: Any, key: str = "cnt") -> Any:
+        if row is None:
+            return None
+        if isinstance(row, dict):
+            return row[key]
+        try:
+            return row[key]
+        except (KeyError, IndexError, TypeError):
+            return row[0]
 
     def create_backup(self, suffix: str | None = None) -> Path:
         """Create a consistent SQLite backup file and verify its integrity."""
@@ -65,6 +128,10 @@ class SkyguardDatabase:
 
     def initialize_schema(self) -> None:
         """Create tables/indexes or safely migrate an existing pre-mission database."""
+        if self.backend == "postgres":
+            self._initialize_postgres_schema()
+            return
+
         with self._connect(foreign_keys=False) as conn:
             existing_tables = {
                 row[0]
@@ -99,6 +166,25 @@ class SkyguardDatabase:
             if "location" not in cols:
                 conn.execute("ALTER TABLE missions ADD COLUMN location TEXT NOT NULL DEFAULT ''")
             self._ensure_default_mission(conn)
+
+    def _initialize_postgres_schema(self) -> None:
+        """Create all 9 tables and indexes in PostgreSQL if not already present."""
+        ddl_raw = (
+            self._missions_ddl_sql()
+            + "\n"
+            + self._core_tables_ddl_sql().replace(" REAL", " DOUBLE PRECISION")
+            + "\n"
+            + self._indexes_ddl_sql()
+        )
+        statements = [s.strip() for s in ddl_raw.split(";") if s.strip()]
+        with self._connect(foreign_keys=True) as conn:
+            for stmt in statements:
+                conn.execute(stmt)
+            conn.execute(
+                "ALTER TABLE missions ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT ''"
+            )
+            self._ensure_default_mission(conn)
+            conn.commit()
 
     def _migrate_existing_database(self) -> None:
         """Safely migrate a legacy database to include `missions` and `mission_id`."""
@@ -182,14 +268,24 @@ class SkyguardDatabase:
                     counts[tbl] = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
         return counts
 
-    @staticmethod
-    def _ensure_default_mission(conn: sqlite3.Connection) -> None:
-        conn.execute(
+    def _ensure_default_mission(self, conn: Any) -> None:
+        sql = (
             """
+            INSERT INTO missions (
+                mission_id, name, description, source_type, status, is_synthetic, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (mission_id) DO NOTHING
+            """
+            if self.backend == "postgres"
+            else """
             INSERT OR IGNORE INTO missions (
                 mission_id, name, description, source_type, status, is_synthetic, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
+            """
+        )
+        self._exec(
+            conn,
+            sql,
             (
                 DEFAULT_MISSION_ID,
                 "Baseline Perimeter Patrol Demo",
@@ -201,21 +297,21 @@ class SkyguardDatabase:
             ),
         )
 
-    @staticmethod
-    def _refresh_mission_counts(conn: sqlite3.Connection, mission_id: str) -> None:
-        f_cnt = conn.execute(
-            "SELECT COUNT(*) FROM frames WHERE mission_id = ?", (mission_id,)
-        ).fetchone()[0]
-        e_cnt = conn.execute(
-            "SELECT COUNT(*) FROM events WHERE mission_id = ?", (mission_id,)
-        ).fetchone()[0]
-        a_cnt = conn.execute(
-            "SELECT COUNT(*) FROM alerts WHERE mission_id = ?", (mission_id,)
-        ).fetchone()[0]
-        v_cnt = conn.execute(
-            "SELECT COUNT(*) FROM vision_observations WHERE mission_id = ?", (mission_id,)
-        ).fetchone()[0]
-        conn.execute(
+    def _refresh_mission_counts(self, conn: Any, mission_id: str) -> None:
+        f_cnt = self._scalar(
+            self._exec(conn, "SELECT COUNT(*) AS cnt FROM frames WHERE mission_id = ?", (mission_id,)).fetchone()
+        )
+        e_cnt = self._scalar(
+            self._exec(conn, "SELECT COUNT(*) AS cnt FROM events WHERE mission_id = ?", (mission_id,)).fetchone()
+        )
+        a_cnt = self._scalar(
+            self._exec(conn, "SELECT COUNT(*) AS cnt FROM alerts WHERE mission_id = ?", (mission_id,)).fetchone()
+        )
+        v_cnt = self._scalar(
+            self._exec(conn, "SELECT COUNT(*) AS cnt FROM vision_observations WHERE mission_id = ?", (mission_id,)).fetchone()
+        )
+        self._exec(
+            conn,
             """
             UPDATE missions
             SET frame_count = ?, event_count = ?, alert_count = ?, vision_count = ?
@@ -408,13 +504,15 @@ class SkyguardDatabase:
     ) -> None:
         """Create or update a mission record."""
         mid = _validate_mission_id(mission_id)
+        sql = self._upsert_sql(
+            "missions",
+            ["mission_id", "name", "location", "description", "source_type", "status", "is_synthetic", "created_at"],
+            "mission_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO missions (
-                    mission_id, name, location, description, source_type, status, is_synthetic, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+            self._exec(
+                conn,
+                sql,
                 (
                     mid,
                     name,
@@ -434,7 +532,7 @@ class SkyguardDatabase:
         description: str = "",
         is_synthetic: bool = False,
     ) -> dict[str, Any]:
-        """Validate, create, and return a new operator-created mission in SQLite."""
+        """Validate, create, and return a new operator-created mission in the database."""
         clean_name = (name or "").strip()
         clean_location = (location or "").strip()
         clean_desc = (description or "").strip()
@@ -444,18 +542,20 @@ class SkyguardDatabase:
             raise ValueError("Property / location is required.")
 
         with self._connect(foreign_keys=True) as conn:
-            dup = conn.execute(
-                "SELECT 1 FROM missions WHERE LOWER(TRIM(name)) = LOWER(?)",
+            dup = self._exec(
+                conn,
+                "SELECT 1 AS ok FROM missions WHERE LOWER(TRIM(name)) = LOWER(?)",
                 (clean_name,),
             ).fetchone()
             if dup is not None:
                 raise ValueError(f"A mission named '{clean_name}' already exists.")
 
             mission_id = f"msn-{uuid.uuid4().hex[:8]}"
-            while conn.execute("SELECT 1 FROM missions WHERE mission_id = ?", (mission_id,)).fetchone() is not None:
+            while self._exec(conn, "SELECT 1 AS ok FROM missions WHERE mission_id = ?", (mission_id,)).fetchone() is not None:
                 mission_id = f"msn-{uuid.uuid4().hex[:8]}"
 
-            conn.execute(
+            self._exec(
+                conn,
                 """
                 INSERT INTO missions (
                     mission_id, name, location, description, source_type, status, is_synthetic, created_at
@@ -479,7 +579,8 @@ class SkyguardDatabase:
         """Update mission status and refresh its stored record counts."""
         mid = _validate_mission_id(mission_id)
         with self._connect(foreign_keys=True) as conn:
-            conn.execute(
+            self._exec(
+                conn,
                 "UPDATE missions SET status = ? WHERE mission_id = ?",
                 (status, mid),
             )
@@ -504,31 +605,34 @@ class SkyguardDatabase:
         mid = _validate_mission_id(mission_id)
         conn = self._connect(foreign_keys=True)
         try:
-            conn.execute("BEGIN IMMEDIATE;")
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO missions (
-                    mission_id, name, location, description, source_type, status, is_synthetic, created_at
-                ) VALUES (?, ?, ?, ?, ?, 'processing', ?, ?)
-                """,
+            if self.backend == "sqlite":
+                conn.execute("BEGIN IMMEDIATE;")
+            self._exec(
+                conn,
+                self._upsert_sql(
+                    "missions",
+                    ["mission_id", "name", "location", "description", "source_type", "status", "is_synthetic", "created_at"],
+                    "mission_id",
+                ),
                 (
                     mid,
                     name,
                     location,
                     description,
                     source_type,
+                    "processing",
                     int(bool(is_synthetic)),
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
             if frames:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO frames (
-                        frame_id, mission_id, telemetry_id, timestamp, drone_id, zone,
-                        frame_description, detected_objects_json, activity, lighting, is_synthetic
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                self._execmany(
+                    conn,
+                    self._upsert_sql(
+                        "frames",
+                        ["frame_id", "mission_id", "telemetry_id", "timestamp", "drone_id", "zone", "frame_description", "detected_objects_json", "activity", "lighting", "is_synthetic"],
+                        "frame_id",
+                    ),
                     [
                         (
                             f["frame_id"], mid, f.get("telemetry_id"), f["timestamp"], f["drone_id"],
@@ -540,14 +644,13 @@ class SkyguardDatabase:
                     ],
                 )
             if telemetry:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO telemetry (
-                        telemetry_id, mission_id, frame_id, timestamp, drone_id, zone,
-                        latitude, longitude, altitude_m, speed_mps, heading_deg,
-                        battery_pct, flight_mode, signal_strength_dbm, is_synthetic
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                self._execmany(
+                    conn,
+                    self._upsert_sql(
+                        "telemetry",
+                        ["telemetry_id", "mission_id", "frame_id", "timestamp", "drone_id", "zone", "latitude", "longitude", "altitude_m", "speed_mps", "heading_deg", "battery_pct", "flight_mode", "signal_strength_dbm", "is_synthetic"],
+                        "telemetry_id",
+                    ),
                     [
                         (
                             t["telemetry_id"], mid, t.get("frame_id"), t["timestamp"], t["drone_id"],
@@ -560,13 +663,13 @@ class SkyguardDatabase:
                     ],
                 )
             if tracked_entities:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO tracked_entities (
-                        track_id, mission_id, synthetic_entity_id, tracking_mode, object_category,
-                        object_label, first_seen, last_seen, observation_count, zones_json, is_synthetic
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                self._execmany(
+                    conn,
+                    self._upsert_sql(
+                        "tracked_entities",
+                        ["track_id", "mission_id", "synthetic_entity_id", "tracking_mode", "object_category", "object_label", "first_seen", "last_seen", "observation_count", "zones_json", "is_synthetic"],
+                        "track_id",
+                    ),
                     [
                         (
                             e["track_id"], mid, e.get("synthetic_entity_id"), e["tracking_mode"],
@@ -578,14 +681,13 @@ class SkyguardDatabase:
                     ],
                 )
             if events:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO events (
-                        event_id, mission_id, frame_id, telemetry_id, timestamp, drone_id, zone,
-                        object_category, object_label, attributes_json, activity, confidence,
-                        track_id, tracking_mode, telemetry_status, description, is_synthetic
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                self._execmany(
+                    conn,
+                    self._upsert_sql(
+                        "events",
+                        ["event_id", "mission_id", "frame_id", "telemetry_id", "timestamp", "drone_id", "zone", "object_category", "object_label", "attributes_json", "activity", "confidence", "track_id", "tracking_mode", "telemetry_status", "description", "is_synthetic"],
+                        "event_id",
+                    ),
                     [
                         (
                             ev["event_id"], mid, ev["frame_id"], ev.get("telemetry_id"),
@@ -599,13 +701,13 @@ class SkyguardDatabase:
                     ],
                 )
             if alerts:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO alerts (
-                        alert_id, mission_id, rule_name, classification, severity, title, description,
-                        timestamp, zone, supporting_event_ids_json, recommendation, is_synthetic
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                self._execmany(
+                    conn,
+                    self._upsert_sql(
+                        "alerts",
+                        ["alert_id", "mission_id", "rule_name", "classification", "severity", "title", "description", "timestamp", "zone", "supporting_event_ids_json", "recommendation", "is_synthetic"],
+                        "alert_id",
+                    ),
                     [
                         (
                             a["alert_id"], mid, a["rule_name"],
@@ -618,13 +720,13 @@ class SkyguardDatabase:
                     ],
                 )
             if vision_observations:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO vision_observations (
-                        vision_id, mission_id, image_id, image_path, caption, clip_candidates_json,
-                        top_matching_description, model_name, analysis_timestamp, is_synthetic
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                self._execmany(
+                    conn,
+                    self._upsert_sql(
+                        "vision_observations",
+                        ["vision_id", "mission_id", "image_id", "image_path", "caption", "clip_candidates_json", "top_matching_description", "model_name", "analysis_timestamp", "is_synthetic"],
+                        "vision_id",
+                    ),
                     [
                         (
                             o["vision_id"], mid, o["image_id"], o["image_path"], o["caption"],
@@ -647,8 +749,8 @@ class SkyguardDatabase:
         """Retrieve a single mission record by mission_id, or None if not found."""
         mid = _validate_mission_id(mission_id)
         with self._connect(foreign_keys=True) as conn:
-            row = conn.execute(
-                "SELECT * FROM missions WHERE mission_id = ?", (mid,)
+            row = self._exec(
+                conn, "SELECT * FROM missions WHERE mission_id = ?", (mid,)
             ).fetchone()
         if row is None:
             return None
@@ -659,8 +761,8 @@ class SkyguardDatabase:
     def list_missions(self) -> list[dict[str, Any]]:
         """Administrative query: list all registered missions."""
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(
-                "SELECT * FROM missions ORDER BY created_at ASC, mission_id ASC"
+            rows = self._exec(
+                conn, "SELECT * FROM missions ORDER BY created_at ASC, mission_id ASC"
             ).fetchall()
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -678,24 +780,15 @@ class SkyguardDatabase:
         with self._connect(foreign_keys=True) as conn:
             if mission_id is not None:
                 mid = _validate_mission_id(mission_id)
-                conn.execute("DELETE FROM video_evidence WHERE mission_id = ?", (mid,))
+                self._exec(conn, "DELETE FROM video_evidence WHERE mission_id = ?", (mid,))
                 for tbl in CORE_DATA_TABLES:
-                    conn.execute(f"DELETE FROM {tbl} WHERE mission_id = ?", (mid,))
+                    self._exec(conn, f"DELETE FROM {tbl} WHERE mission_id = ?", (mid,))
                 self._refresh_mission_counts(conn, mid)
             else:
-                conn.executescript(
-                    """
-                    DELETE FROM video_evidence;
-                    DELETE FROM vision_observations;
-                    DELETE FROM alerts;
-                    DELETE FROM events;
-                    DELETE FROM tracked_entities;
-                    DELETE FROM telemetry;
-                    DELETE FROM frames;
-                    """
-                )
-                for row in conn.execute("SELECT mission_id FROM missions").fetchall():
-                    self._refresh_mission_counts(conn, row[0])
+                for tbl in ("video_evidence", *reversed(CORE_DATA_TABLES)):
+                    self._exec(conn, f"DELETE FROM {tbl}")
+                for row in self._exec(conn, "SELECT mission_id FROM missions").fetchall():
+                    self._refresh_mission_counts(conn, dict(row)["mission_id"])
 
     def append_mission_bundle(
         self,
@@ -727,15 +820,15 @@ class SkyguardDatabase:
     def upsert_video_evidence(self, record: dict[str, Any], mission_id: str) -> None:
         """Persist a video evidence analysis record for an explicit mission."""
         mid = _validate_mission_id(mission_id)
+        sql = self._upsert_sql(
+            "video_evidence",
+            ["video_id", "mission_id", "filename", "file_sha256", "video_path", "duration_sec", "duration_label", "resolution", "fps", "frame_count", "time_span", "most_common_scene", "summary", "frames_json", "created_at"],
+            "video_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO video_evidence (
-                    video_id, mission_id, filename, file_sha256, video_path,
-                    duration_sec, duration_label, resolution, fps, frame_count,
-                    time_span, most_common_scene, summary, frames_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+            self._exec(
+                conn,
+                sql,
                 (
                     record["video_id"],
                     mid,
@@ -758,19 +851,18 @@ class SkyguardDatabase:
     def get_app_state(self, key: str) -> str | None:
         """Retrieve a persisted application state value by key."""
         with self._connect(foreign_keys=True) as conn:
-            row = conn.execute(
-                "SELECT state_value FROM app_state WHERE state_key = ?", (key,)
+            row = self._exec(
+                conn, "SELECT state_value FROM app_state WHERE state_key = ?", (key,)
             ).fetchone()
-        return row[0] if row is not None else None
+        return dict(row)["state_value"] if row is not None else None
 
     def set_app_state(self, key: str, value: str) -> None:
-        """Persist an application state key-value pair in SQLite."""
+        """Persist an application state key-value pair in the database."""
+        sql = self._upsert_sql("app_state", ["state_key", "state_value", "updated_at"], "state_key")
         with self._connect(foreign_keys=True) as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO app_state (state_key, state_value, updated_at)
-                VALUES (?, ?, ?)
-                """,
+            self._exec(
+                conn,
+                sql,
                 (key, value, datetime.now(timezone.utc).isoformat()),
             )
 
@@ -782,7 +874,8 @@ class SkyguardDatabase:
         """Return persisted video evidence matching `file_sha256` in `mission_id`, or None."""
         mid = _validate_mission_id(mission_id)
         with self._connect(foreign_keys=True) as conn:
-            row = conn.execute(
+            row = self._exec(
+                conn,
                 "SELECT * FROM video_evidence WHERE mission_id = ? AND file_sha256 = ? LIMIT 1",
                 (mid, file_sha256),
             ).fetchone()
@@ -796,7 +889,8 @@ class SkyguardDatabase:
         """Retrieve persisted video evidence records for an explicit mission (newest first)."""
         mid = _validate_mission_id(mission_id)
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(
+            rows = self._exec(
+                conn,
                 "SELECT * FROM video_evidence WHERE mission_id = ? ORDER BY created_at DESC, video_id DESC",
                 (mid,),
             ).fetchall()
@@ -812,12 +906,13 @@ class SkyguardDatabase:
         mid = _validate_mission_id(mission_id)
         with self._connect(foreign_keys=True) as conn:
             if video_id is not None:
-                conn.execute(
+                self._exec(
+                    conn,
                     "DELETE FROM video_evidence WHERE mission_id = ? AND video_id = ?",
                     (mid, video_id),
                 )
             else:
-                conn.execute("DELETE FROM video_evidence WHERE mission_id = ?", (mid,))
+                self._exec(conn, "DELETE FROM video_evidence WHERE mission_id = ?", (mid,))
 
     # ------------------------------------------------------------------
     # Mission-Isolated Upserts & Queries
@@ -846,16 +941,13 @@ class SkyguardDatabase:
             )
             for f in frames
         ]
+        sql = self._upsert_sql(
+            "frames",
+            ["frame_id", "mission_id", "telemetry_id", "timestamp", "drone_id", "zone", "frame_description", "detected_objects_json", "activity", "lighting", "is_synthetic"],
+            "frame_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO frames (
-                    frame_id, mission_id, telemetry_id, timestamp, drone_id, zone,
-                    frame_description, detected_objects_json, activity, lighting, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._execmany(conn, sql, rows)
             self._refresh_mission_counts(conn, mid)
 
     def upsert_telemetry(
@@ -885,17 +977,13 @@ class SkyguardDatabase:
             )
             for t in telemetry_records
         ]
+        sql = self._upsert_sql(
+            "telemetry",
+            ["telemetry_id", "mission_id", "frame_id", "timestamp", "drone_id", "zone", "latitude", "longitude", "altitude_m", "speed_mps", "heading_deg", "battery_pct", "flight_mode", "signal_strength_dbm", "is_synthetic"],
+            "telemetry_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO telemetry (
-                    telemetry_id, mission_id, frame_id, timestamp, drone_id, zone,
-                    latitude, longitude, altitude_m, speed_mps, heading_deg,
-                    battery_pct, flight_mode, signal_strength_dbm, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._execmany(conn, sql, rows)
 
     def upsert_tracked_entities(
         self,
@@ -920,16 +1008,13 @@ class SkyguardDatabase:
             )
             for e in entities
         ]
+        sql = self._upsert_sql(
+            "tracked_entities",
+            ["track_id", "mission_id", "synthetic_entity_id", "tracking_mode", "object_category", "object_label", "first_seen", "last_seen", "observation_count", "zones_json", "is_synthetic"],
+            "track_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO tracked_entities (
-                    track_id, mission_id, synthetic_entity_id, tracking_mode, object_category,
-                    object_label, first_seen, last_seen, observation_count, zones_json, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._execmany(conn, sql, rows)
 
     def upsert_events(
         self,
@@ -960,17 +1045,13 @@ class SkyguardDatabase:
             )
             for ev in events
         ]
+        sql = self._upsert_sql(
+            "events",
+            ["event_id", "mission_id", "frame_id", "telemetry_id", "timestamp", "drone_id", "zone", "object_category", "object_label", "attributes_json", "activity", "confidence", "track_id", "tracking_mode", "telemetry_status", "description", "is_synthetic"],
+            "event_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO events (
-                    event_id, mission_id, frame_id, telemetry_id, timestamp, drone_id, zone,
-                    object_category, object_label, attributes_json, activity, confidence,
-                    track_id, tracking_mode, telemetry_status, description, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._execmany(conn, sql, rows)
             self._refresh_mission_counts(conn, mid)
 
     def upsert_alerts(
@@ -997,16 +1078,13 @@ class SkyguardDatabase:
             )
             for a in alerts
         ]
+        sql = self._upsert_sql(
+            "alerts",
+            ["alert_id", "mission_id", "rule_name", "classification", "severity", "title", "description", "timestamp", "zone", "supporting_event_ids_json", "recommendation", "is_synthetic"],
+            "alert_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO alerts (
-                    alert_id, mission_id, rule_name, classification, severity, title, description,
-                    timestamp, zone, supporting_event_ids_json, recommendation, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._execmany(conn, sql, rows)
             self._refresh_mission_counts(conn, mid)
 
     def upsert_vision_observation(
@@ -1039,16 +1117,13 @@ class SkyguardDatabase:
             )
             for o in observations
         ]
+        sql = self._upsert_sql(
+            "vision_observations",
+            ["vision_id", "mission_id", "image_id", "image_path", "caption", "clip_candidates_json", "top_matching_description", "model_name", "analysis_timestamp", "is_synthetic"],
+            "vision_id",
+        )
         with self._connect(foreign_keys=True) as conn:
-            conn.executemany(
-                """
-                INSERT OR REPLACE INTO vision_observations (
-                    vision_id, mission_id, image_id, image_path, caption, clip_candidates_json,
-                    top_matching_description, model_name, analysis_timestamp, is_synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._execmany(conn, sql, rows)
             self._refresh_mission_counts(conn, mid)
 
     def query_telemetry(
@@ -1069,7 +1144,7 @@ class SkyguardDatabase:
             f"ORDER BY timestamp ASC, telemetry_id ASC"
         )
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(sql, params).fetchall()
+            rows = self._exec(conn, sql, params).fetchall()
 
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -1113,7 +1188,7 @@ class SkyguardDatabase:
             f"ORDER BY timestamp ASC, event_id ASC"
         )
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(sql, params).fetchall()
+            rows = self._exec(conn, sql, params).fetchall()
 
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -1149,7 +1224,7 @@ class SkyguardDatabase:
             f"ORDER BY observation_count DESC, first_seen ASC"
         )
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(sql, params).fetchall()
+            rows = self._exec(conn, sql, params).fetchall()
 
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -1182,7 +1257,7 @@ class SkyguardDatabase:
             f"ORDER BY timestamp ASC, alert_id ASC"
         )
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(sql, params).fetchall()
+            rows = self._exec(conn, sql, params).fetchall()
 
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -1210,7 +1285,7 @@ class SkyguardDatabase:
             f"ORDER BY analysis_timestamp ASC"
         )
         with self._connect(foreign_keys=True) as conn:
-            rows = conn.execute(sql, params).fetchall()
+            rows = self._exec(conn, sql, params).fetchall()
 
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -1229,7 +1304,8 @@ class SkyguardDatabase:
         counts: dict[str, int] = {}
         with self._connect(foreign_keys=True) as conn:
             for table in CORE_DATA_TABLES:
-                counts[table] = conn.execute(
-                    f"SELECT COUNT(*) FROM {table} WHERE mission_id = ?", (mid,)
-                ).fetchone()[0]
+                row = self._exec(
+                    conn, f"SELECT COUNT(*) AS cnt FROM {table} WHERE mission_id = ?", (mid,)
+                ).fetchone()
+                counts[table] = int(self._scalar(row, "cnt") or 0)
         return counts
