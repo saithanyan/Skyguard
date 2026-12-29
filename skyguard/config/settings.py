@@ -87,4 +87,6 @@ class AlertConfig:
     telemetry_max_altitude_m: float = 120.0
     telemetry_min_signal_dbm: int = -85
     telemetry_max_timestamp_skew_seconds: float = 5.0
+    video_person_min_frames: int = 5
+    video_person_min_confidence: float = 0.30
 

@@ -50,6 +50,11 @@ _RULE_WHY_MATTERS: dict[str, str] = {
         "Missing, incomplete, or time-skewed drone flight data reduces confidence in sensor "
         "timestamps and requires a drone link/health check."
     ),
+    "video_prolonged_person_presence": (
+        "An unverified person track appeared across multiple sampled video frames (~1 FPS). "
+        "This visual-only finding does not confirm continuous presence, loitering, restricted-zone "
+        "entry, or verified identity."
+    ),
 }
 
 
@@ -413,11 +418,17 @@ def render_monitoring_page(
         for ev in filtered:
             tel = telemetry_by_frame.get(ev["frame_id"])
             tel_status = ev.get("telemetry_status", "ok")
+            attrs = ev.get("attributes") or {}
+            is_video_visual = tel_status == "video_visual" or attrs.get("evidence_source") == "video_visual"
             tel_ok = tel_status == "ok" and tel is not None
             flight_badge = (
-                badge_html("Telemetry OK", "green")
-                if tel_ok
-                else badge_html(f"Telemetry {tel_status.replace('_', ' ')}", "amber")
+                badge_html("video_visual", "blue")
+                if is_video_visual
+                else (
+                    badge_html("Telemetry OK", "green")
+                    if tel_ok
+                    else badge_html(f"Telemetry {tel_status.replace('_', ' ')}", "amber")
+                )
             )
             linked_als = alerts_by_event.get(ev["event_id"], [])
             alert_badge = badge_html(f"{len(linked_als)} Alert", "red") if linked_als else ""
@@ -456,15 +467,24 @@ def render_monitoring_page(
         linked_entity = entities_by_track.get(ev.get("track_id") or "")
         linked_als = alerts_by_event.get(ev["event_id"], [])
 
+        ev_attrs = ev.get("attributes") or {}
+        is_video_ev = ev.get("telemetry_status") == "video_visual" or ev_attrs.get("evidence_source") == "video_visual"
+        source_meta_line = (
+            f"<strong>Source:</strong> <code>video_visual</code> &bull; "
+            f"<strong>Video:</strong> {html.escape(str(ev_attrs.get('filename', 'N/A')))} @ "
+            f"{html.escape(str(ev_attrs.get('frame_timestamp_label', 'N/A')))} &bull; "
+            f"<strong>Track:</strong> {html.escape(str(ev_attrs.get('visual_track_id') or 'None'))} (visual_unverified)"
+            if is_video_ev
+            else f"<strong>Location:</strong> {ev['zone']} &bull; <strong>Observed:</strong> {format_timestamp(ev['timestamp'])} &bull; <strong>Drone:</strong> {ev['drone_id']}"
+        )
+
         st.markdown(
             f"""
             <div class="sg-card sg-card-info">
                 <div style="font-size:0.78rem; color:#94A3B8; text-transform:uppercase;">Full Description</div>
                 <div style="font-size:0.92rem; color:#F8FAFC; margin-top:4px; line-height:1.5;">{ev['description']}</div>
                 <div style="font-size:0.82rem; color:#94A3B8; margin-top:8px;">
-                    <strong>Location:</strong> {ev['zone']} &bull;
-                    <strong>Observed:</strong> {format_timestamp(ev['timestamp'])} &bull;
-                    <strong>Drone:</strong> {ev['drone_id']}
+                    {source_meta_line}
                 </div>
             </div>
             """,
@@ -477,6 +497,8 @@ def render_monitoring_page(
             t2.metric("Battery", f"{tel['battery_pct']}%" if tel.get("battery_pct") is not None else "Missing")
             t3.metric("Speed", f"{tel['speed_mps']} m/s" if tel.get("speed_mps") is not None else "Missing")
             t4.metric("Mode", tel.get("flight_mode") or "Unknown")
+        elif is_video_ev:
+            st.info("Source is `video_visual` (uploaded video frame). No drone flight telemetry is attached.")
         else:
             st.warning("No correlated drone flight telemetry record found for this observation.")
 

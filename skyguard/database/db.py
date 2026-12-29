@@ -457,6 +457,35 @@ class SkyguardDatabase:
             state_value TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS video_detections (
+            detection_id TEXT PRIMARY KEY,
+            video_id TEXT NOT NULL REFERENCES video_evidence(video_id),
+            mission_id TEXT NOT NULL DEFAULT '{DEFAULT_MISSION_ID}' REFERENCES missions(mission_id),
+            frame_index INTEGER NOT NULL,
+            timestamp_sec REAL NOT NULL,
+            timestamp_label TEXT NOT NULL,
+            class_name TEXT NOT NULL,
+            confidence REAL NOT NULL,
+            bbox_json TEXT NOT NULL,
+            image_width INTEGER NOT NULL,
+            image_height INTEGER NOT NULL,
+            track_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS video_tracks (
+            track_record_id TEXT PRIMARY KEY,
+            track_id TEXT NOT NULL,
+            video_id TEXT NOT NULL REFERENCES video_evidence(video_id),
+            mission_id TEXT NOT NULL DEFAULT '{DEFAULT_MISSION_ID}' REFERENCES missions(mission_id),
+            class_name TEXT NOT NULL,
+            tracking_mode TEXT NOT NULL DEFAULT 'visual_unverified',
+            first_seen_sec REAL NOT NULL,
+            first_seen_label TEXT NOT NULL,
+            last_seen_sec REAL NOT NULL,
+            last_seen_label TEXT NOT NULL,
+            frame_count INTEGER NOT NULL,
+            max_confidence REAL NOT NULL,
+            avg_confidence REAL NOT NULL
+        );
         """
 
     @staticmethod
@@ -483,6 +512,8 @@ class SkyguardDatabase:
         CREATE INDEX IF NOT EXISTS idx_vision_timestamp ON vision_observations(analysis_timestamp);
         CREATE INDEX IF NOT EXISTS idx_video_evidence_mission ON video_evidence(mission_id);
         CREATE INDEX IF NOT EXISTS idx_video_evidence_sha ON video_evidence(mission_id, file_sha256);
+        CREATE INDEX IF NOT EXISTS idx_video_detections_mission ON video_detections(mission_id, video_id);
+        CREATE INDEX IF NOT EXISTS idx_video_tracks_mission ON video_tracks(mission_id, video_id);
         """
 
     def _full_ddl_sql(self) -> str:
@@ -780,12 +811,14 @@ class SkyguardDatabase:
         with self._connect(foreign_keys=True) as conn:
             if mission_id is not None:
                 mid = _validate_mission_id(mission_id)
+                self._exec(conn, "DELETE FROM video_detections WHERE mission_id = ?", (mid,))
+                self._exec(conn, "DELETE FROM video_tracks WHERE mission_id = ?", (mid,))
                 self._exec(conn, "DELETE FROM video_evidence WHERE mission_id = ?", (mid,))
                 for tbl in CORE_DATA_TABLES:
                     self._exec(conn, f"DELETE FROM {tbl} WHERE mission_id = ?", (mid,))
                 self._refresh_mission_counts(conn, mid)
             else:
-                for tbl in ("video_evidence", *reversed(CORE_DATA_TABLES)):
+                for tbl in ("video_detections", "video_tracks", "video_evidence", *reversed(CORE_DATA_TABLES)):
                     self._exec(conn, f"DELETE FROM {tbl}")
                 for row in self._exec(conn, "SELECT mission_id FROM missions").fetchall():
                     self._refresh_mission_counts(conn, dict(row)["mission_id"])
@@ -902,17 +935,142 @@ class SkyguardDatabase:
         return results
 
     def delete_video_evidence(self, mission_id: str, video_id: str | None = None) -> None:
-        """Delete persisted video evidence for `mission_id` (optionally a single `video_id`)."""
+        """Delete persisted video evidence (and its video_visual mission records) for `mission_id`."""
         mid = _validate_mission_id(mission_id)
         with self._connect(foreign_keys=True) as conn:
             if video_id is not None:
+                prefix = f"{video_id}-%"
+                self._exec(conn, "DELETE FROM events WHERE mission_id = ? AND event_id LIKE ?", (mid, prefix))
+                self._exec(conn, "DELETE FROM frames WHERE mission_id = ? AND frame_id LIKE ?", (mid, prefix))
+                self._exec(conn, "DELETE FROM tracked_entities WHERE mission_id = ? AND track_id LIKE ?", (mid, prefix))
+                self._exec(
+                    conn,
+                    "DELETE FROM video_detections WHERE mission_id = ? AND video_id = ?",
+                    (mid, video_id),
+                )
+                self._exec(
+                    conn,
+                    "DELETE FROM video_tracks WHERE mission_id = ? AND video_id = ?",
+                    (mid, video_id),
+                )
                 self._exec(
                     conn,
                     "DELETE FROM video_evidence WHERE mission_id = ? AND video_id = ?",
                     (mid, video_id),
                 )
             else:
+                self._exec(conn, "DELETE FROM events WHERE mission_id = ? AND telemetry_status = 'video_visual'", (mid,))
+                self._exec(conn, "DELETE FROM frames WHERE mission_id = ? AND frame_id LIKE 'VID-%'", (mid,))
+                self._exec(conn, "DELETE FROM tracked_entities WHERE mission_id = ? AND tracking_mode = 'visual_unverified'", (mid,))
+                self._exec(conn, "DELETE FROM video_detections WHERE mission_id = ?", (mid,))
+                self._exec(conn, "DELETE FROM video_tracks WHERE mission_id = ?", (mid,))
                 self._exec(conn, "DELETE FROM video_evidence WHERE mission_id = ?", (mid,))
+            self._refresh_mission_counts(conn, mid)
+
+    def upsert_video_detections_and_tracks(
+        self,
+        mission_id: str,
+        video_id: str,
+        detections: list[dict[str, Any]],
+        tracks: list[dict[str, Any]],
+    ) -> None:
+        """Persist per-frame YOLO detections and visual_unverified tracks for a video."""
+        mid = _validate_mission_id(mission_id)
+        with self._connect(foreign_keys=True) as conn:
+            if detections:
+                det_sql = self._upsert_sql(
+                    "video_detections",
+                    ["detection_id", "video_id", "mission_id", "frame_index", "timestamp_sec", "timestamp_label", "class_name", "confidence", "bbox_json", "image_width", "image_height", "track_id"],
+                    "detection_id",
+                )
+                self._execmany(
+                    conn,
+                    det_sql,
+                    [
+                        (
+                            f"{video_id}-F{d['frame_index']}-D{idx:03d}",
+                            video_id,
+                            mid,
+                            int(d["frame_index"]),
+                            float(d["timestamp_sec"]),
+                            str(d["timestamp_label"]),
+                            str(d["class_name"]),
+                            float(d["confidence"]),
+                            json.dumps(d["bbox"]),
+                            int(d["image_width"]),
+                            int(d["image_height"]),
+                            d.get("track_id"),
+                        )
+                        for idx, d in enumerate(detections, start=1)
+                    ],
+                )
+            if tracks:
+                trk_sql = self._upsert_sql(
+                    "video_tracks",
+                    ["track_record_id", "track_id", "video_id", "mission_id", "class_name", "tracking_mode", "first_seen_sec", "first_seen_label", "last_seen_sec", "last_seen_label", "frame_count", "max_confidence", "avg_confidence"],
+                    "track_record_id",
+                )
+                self._execmany(
+                    conn,
+                    trk_sql,
+                    [
+                        (
+                            f"{video_id}-{t['track_id']}",
+                            str(t["track_id"]),
+                            video_id,
+                            mid,
+                            str(t["class_name"]),
+                            str(t.get("tracking_mode", "visual_unverified")),
+                            float(t["first_seen_sec"]),
+                            str(t["first_seen_label"]),
+                            float(t["last_seen_sec"]),
+                            str(t["last_seen_label"]),
+                            int(t["frame_count"]),
+                            float(t["max_confidence"]),
+                            float(t["avg_confidence"]),
+                        )
+                        for t in tracks
+                    ],
+                )
+
+    def query_video_detections(
+        self,
+        mission_id: str,
+        video_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Retrieve persisted YOLO detections scoped to `mission_id` (and optionally `video_id`)."""
+        mid = _validate_mission_id(mission_id)
+        sql = "SELECT * FROM video_detections WHERE mission_id = ?"
+        params: list[Any] = [mid]
+        if video_id is not None:
+            sql += " AND video_id = ?"
+            params.append(video_id)
+        sql += " ORDER BY frame_index ASC, detection_id ASC"
+        with self._connect(foreign_keys=True) as conn:
+            rows = self._exec(conn, sql, params).fetchall()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["bbox"] = json.loads(item.pop("bbox_json", "[]"))
+            results.append(item)
+        return results
+
+    def query_video_tracks(
+        self,
+        mission_id: str,
+        video_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Retrieve persisted visual_unverified tracks scoped to `mission_id`."""
+        mid = _validate_mission_id(mission_id)
+        sql = "SELECT * FROM video_tracks WHERE mission_id = ?"
+        params: list[Any] = [mid]
+        if video_id is not None:
+            sql += " AND video_id = ?"
+            params.append(video_id)
+        sql += " ORDER BY first_seen_sec ASC, track_id ASC"
+        with self._connect(foreign_keys=True) as conn:
+            rows = self._exec(conn, sql, params).fetchall()
+        return [dict(row) for row in rows]
 
     # ------------------------------------------------------------------
     # Mission-Isolated Upserts & Queries

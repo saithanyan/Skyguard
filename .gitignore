@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -17,6 +17,7 @@ venv/
 *.bak.*
 # Model weights and generated files
 *.pt
+!skyguard/yolo11n.pt
 *.pth
 *.onnx
 .DS_Store

@@ -39,6 +39,7 @@ from dashboard.theme import (
     sanitize_operator_text,
 )
 from database.db import SkyguardDatabase
+from vision.object_detector import draw_detections_on_image
 from vision.video_helper import (
     DuplicateVideoError,
     MAX_VIDEO_BYTES,
@@ -152,7 +153,18 @@ def render_entity_tracking_page(
         )
         entity = next(e for e in filtered if e["track_id"] == selected_tid)
         obj_name = humanize_label(entity["object_label"])
-        is_linked = entity.get("tracking_mode") == "confirmed"
+        mode = entity.get("tracking_mode", "unconfirmed")
+        is_linked = mode == "confirmed"
+        is_video_visual = mode == "visual_unverified"
+        mode_badge = (
+            badge_html("Linked Identity", "green")
+            if is_linked
+            else (
+                badge_html("video_visual • Unverified", "amber")
+                if is_video_visual
+                else badge_html("Unconfirmed Observation", "amber")
+            )
+        )
         hist_res = toolkit.get_entity_history(track_id=entity["track_id"])
         entity_events = hist_res["data"][0].get("events", []) if (hist_res["ok"] and hist_res["data"]) else []
         entity_event_ids = {ev["event_id"] for ev in entity_events}
@@ -163,8 +175,9 @@ def render_entity_tracking_page(
         st.markdown(
             f"""
             <div class="sg-card sg-card-info">
-                <div>{badge_html('Linked Identity' if is_linked else 'Unconfirmed Observation', 'green' if is_linked else 'amber')} <strong>{obj_name}</strong></div>
+                <div>{mode_badge} <strong>{obj_name}</strong></div>
                 <div style="font-size:0.84rem; color:#CBD5E1; margin-top:8px; line-height:1.55;">
+                    <strong>Source:</strong> {'<code>video_visual</code> (YOLO + IoU tracker)' if is_video_visual else 'Telemetry / Patrol'} &bull;
                     <strong>Category:</strong> {entity['object_category'].title()} &bull;
                     <strong>Observations:</strong> {entity['observation_count']}<br/>
                     <strong>First Observed:</strong> {format_timestamp(entity['first_seen'])}<br/>
@@ -207,8 +220,10 @@ def render_entity_tracking_page(
     with list_col:
         st.subheader("Tracked Object Directory")
         for entity in filtered:
-            is_linked = entity.get("tracking_mode") == "confirmed"
-            status_label = "Linked" if is_linked else "Unconfirmed"
+            mode = entity.get("tracking_mode", "unconfirmed")
+            is_linked = mode == "confirmed"
+            is_video_visual = mode == "visual_unverified"
+            status_label = "Linked" if is_linked else ("video_visual" if is_video_visual else "Unconfirmed")
             card_cls = "sg-card-info" if is_linked else "sg-card-warning"
             is_selected = entity["track_id"] == selected_tid
             zones_str = ", ".join(entity.get("zones", [])) or "Unknown"
@@ -609,7 +624,11 @@ def _render_video_evidence_section(
     # Display persisted video analysis results for active mission (source of truth: SQLite)
     vid_result = persisted_videos[0] if persisted_videos else None
     if vid_result:
+        det_cnt = int(vid_result.get("detection_count", 0))
+        trk_cnt = int(vid_result.get("track_count", 0))
         frame_badge = badge_html(f"{vid_result['frame_count']} Sampled Frames", "blue")
+        det_badge = badge_html(f"{det_cnt} Detections", "blue") if det_cnt else ""
+        trk_badge = badge_html(f"{trk_cnt} Visual Tracks (Unverified)", "amber") if trk_cnt else ""
         h_vid, h_clr = st.columns([3, 1])
         h_vid.markdown("**Video Analysis Summary**")
         if h_clr.button("Clear Video Context", key="vision_clear_video_btn"):
@@ -618,30 +637,63 @@ def _render_video_evidence_section(
             st.rerun()
         st.markdown(
             f'<div class="sg-card sg-card-healthy">'
-            f'<div>{badge_html("Video Analysed", "green")}{frame_badge} '
+            f'<div>{badge_html("Video Analysed", "green")}{frame_badge}{det_badge}{trk_badge} '
             f'<strong>{html.escape(vid_result["filename"])}</strong></div>'
             f'<div style="font-size:0.86rem; color:#CBD5E1; margin-top:6px; line-height:1.5;">{html.escape(vid_result["summary"])}</div>'
             f'<div style="font-size:0.78rem; color:#94A3B8; margin-top:6px;">'
             f"Note: Sampling at ~1 FPS may miss events occurring between sampled frames. "
-            f"BLIP captions and CLIP similarity scores do not independently verify object identity, movement tracking, or security threats."
+            f"YOLO detections and visual tracks (<code>visual_unverified</code>) do not establish verified identity or security threats."
             f"</div></div>",
             unsafe_allow_html=True,
         )
+
+        tracks_list = vid_result.get("tracks") or []
+        if tracks_list:
+            st.markdown("**Visual Object Tracks (`visual_unverified`)**")
+            trk_rows = [
+                {
+                    "Track ID": t["track_id"],
+                    "Class": t["class_name"],
+                    "Status": t.get("tracking_mode", "visual_unverified"),
+                    "Frames": t["frame_count"],
+                    "First Seen": t["first_seen_label"],
+                    "Last Seen": t["last_seen_label"],
+                    "Max Conf": f"{t['max_confidence']:.2f}",
+                }
+                for t in tracks_list
+            ]
+            st.dataframe(pd.DataFrame(trk_rows), use_container_width=True, hide_index=True)
 
         st.markdown("**Extracted Frame Analysis**")
         f_cols = st.columns(3)
         for idx, fr in enumerate(vid_result["frames"]):
             with f_cols[idx % 3]:
+                frame_dets = fr.get("detections") or []
                 if fr.get("thumbnail_bytes"):
-                    st.image(fr["thumbnail_bytes"], caption=f"Timestamp: {fr['timestamp_label']}", use_container_width=True)
+                    annotated_bytes = (
+                        draw_detections_on_image(fr["thumbnail_bytes"], frame_dets)
+                        if frame_dets
+                        else fr["thumbnail_bytes"]
+                    )
+                    st.image(annotated_bytes, caption=f"Timestamp: {fr['timestamp_label']}", use_container_width=True)
                 else:
                     st.caption(f"Timestamp: {fr['timestamp_label']} (thumbnail unavailable on disk)")
+                det_line = ""
+                if frame_dets:
+                    det_tags = ", ".join(
+                        f"{d.get('track_id') or 'det'}: {d['class_name']} ({d['confidence']:.2f})"
+                        for d in frame_dets
+                    )
+                    det_line = (
+                        f'<div style="font-size:0.75rem; color:#93C5FD; margin-top:4px;">'
+                        f'<strong>YOLO:</strong> {html.escape(det_tags)}</div>'
+                    )
                 st.markdown(
                     f'<div class="sg-card sg-card-info" style="padding:8px 12px;">'
                     f'<div style="font-size:0.80rem; color:#F8FAFC;"><strong>BLIP:</strong> {html.escape(fr["caption"])}</div>'
                     f'<div style="font-size:0.76rem; color:#94A3B8; margin-top:4px;">'
                     f'<strong>Top CLIP:</strong> {html.escape(fr["top_match"])} (score: <code>{fr["top_score"]}</code>, uncalibrated)'
-                    f"</div></div>",
+                    f"</div>{det_line}</div>",
                     unsafe_allow_html=True,
                 )
 

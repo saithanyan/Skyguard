@@ -57,6 +57,7 @@ class AlertEngine:
         alerts.extend(self._check_restricted_zone_unidentified_person(events))
         alerts.extend(self._check_unusual_vehicle_activity(events))
         alerts.extend(self._check_telemetry_operational_alerts(events))
+        alerts.extend(self._check_video_prolonged_person_presence(events))
 
         if id_prefix:
             prefix = f"{id_prefix}::"
@@ -311,5 +312,83 @@ class AlertEngine:
                         "is_synthetic": bool(ev.get("is_synthetic", True)),
                     }
                 )
+
+        return alerts
+
+    def _check_video_prolonged_person_presence(
+        self,
+        events: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Conservative rule for an unverified person track appearing across >= N sampled video frames."""
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+        for ev in events:
+            attrs = ev.get("attributes") or {}
+            is_video_visual = (
+                ev.get("telemetry_status") == "video_visual"
+                or attrs.get("evidence_source") == "video_visual"
+            )
+            if not is_video_visual:
+                continue
+            if ev.get("tracking_mode") != "visual_unverified":
+                continue
+            if ev.get("object_category") != "person" and ev.get("object_label") != "person":
+                continue
+            track_id = ev.get("track_id")
+            if not track_id:
+                continue
+            conf = float(ev.get("confidence") or 0.0)
+            if conf < self.config.video_person_min_confidence:
+                continue
+            grouped[str(track_id)].append(ev)
+
+        alerts: list[dict[str, Any]] = []
+        min_frames = max(1, int(self.config.video_person_min_frames))
+
+        for track_id, group in grouped.items():
+            by_frame: dict[str, dict[str, Any]] = {}
+            for ev in sorted(group, key=lambda e: e["timestamp"]):
+                fid = str(ev.get("frame_id") or ev["event_id"])
+                if fid not in by_frame:
+                    by_frame[fid] = ev
+            if len(by_frame) < min_frames:
+                continue
+
+            ordered = sorted(by_frame.values(), key=lambda e: e["timestamp"])
+            supporting_ids = [e["event_id"] for e in ordered]
+            first_attrs = ordered[0].get("attributes") or {}
+            filename = str(first_attrs.get("filename", "uploaded_video.mp4"))
+            visual_tid = str(first_attrs.get("visual_track_id") or track_id)
+            first_ts = str(first_attrs.get("frame_timestamp_label", "00:00"))
+            last_ts = str((ordered[-1].get("attributes") or {}).get("frame_timestamp_label", first_ts))
+            confs = [float(e.get("confidence") or 0.0) for e in ordered]
+            min_conf, max_conf = min(confs), max(confs)
+
+            alerts.append(
+                {
+                    "alert_id": _deterministic_alert_id(
+                        "video_prolonged_person_presence", "Video Frame", supporting_ids
+                    ),
+                    "rule_name": "video_prolonged_person_presence",
+                    "classification": "unusual_activity",
+                    "severity": "MEDIUM",
+                    "title": f"Prolonged Person Presence in Video ({filename}) [video_visual • unverified]",
+                    "description": (
+                        f"[video_visual | unverified] Visual person track {visual_tid} in '{filename}' "
+                        f"appeared across {len(ordered)} sampled frames ({first_ts}–{last_ts}, "
+                        f"confidence {min_conf:.2f}–{max_conf:.2f}). "
+                        "Note: Based on ~1 FPS sampled frames; does not confirm continuous presence, "
+                        "loitering, restricted-zone entry, or verified identity."
+                    ),
+                    "timestamp": ordered[-1]["timestamp"],
+                    "zone": "Video Frame",
+                    "supporting_event_ids": supporting_ids,
+                    "recommendation": (
+                        f"Review full playback of '{filename}' around {first_ts}–{last_ts} "
+                        "to verify context and identity."
+                    ),
+                    "is_synthetic": False,
+                }
+            )
 
         return alerts

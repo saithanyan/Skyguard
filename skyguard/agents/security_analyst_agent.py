@@ -303,12 +303,21 @@ class SecurityAnalystAgent:
             if filtered:
                 matching_frames = filtered
 
-        observations = [
-            f"[{f['timestamp_label']}] Visual observation from '{filename}' — "
-            f"BLIP caption: \"{f['caption']}\" | "
-            f"Model CLIP match: \"{f['top_match']}\" (relative similarity: {f.get('top_score')}, not a probability)."
-            for f in matching_frames
-        ]
+        observations = []
+        for f in matching_frames:
+            frame_dets = f.get("detections") or []
+            det_str = ""
+            if frame_dets:
+                det_items = ", ".join(
+                    f"{d.get('track_id') or 'det'}:{d['class_name']}({d['confidence']:.2f})"
+                    for d in frame_dets
+                )
+                det_str = f" | YOLO detections (visual_unverified): [{det_items}]"
+            observations.append(
+                f"[{f['timestamp_label']}] Visual observation from '{filename}' — "
+                f"BLIP caption: \"{f['caption']}\" | "
+                f"Model CLIP match: \"{f['top_match']}\" (relative similarity: {f.get('top_score')}, not a probability){det_str}."
+            )
         ts_list = ", ".join(f["timestamp_label"] for f in matching_frames[:10])
         if len(matching_frames) > 10:
             ts_list += f" (+{len(matching_frames) - 10} more)"
