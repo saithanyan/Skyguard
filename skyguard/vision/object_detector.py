@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 from PIL import Image
 
@@ -129,6 +128,8 @@ def draw_detections_on_image(
     """Draw bounding boxes, class names, confidence scores, and track IDs onto JPEG bytes."""
     if not image_bytes or not detections:
         return image_bytes
+
+    import cv2
 
     arr = np.frombuffer(image_bytes, dtype=np.uint8)
     bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)

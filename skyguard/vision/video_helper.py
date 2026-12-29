@@ -16,7 +16,6 @@ import tempfile
 from typing import Any, Callable
 import uuid
 
-import cv2
 from PIL import Image
 
 from config.settings import AlertConfig, DEFAULT_CLIP_CANDIDATES, MISSIONS_DIR
@@ -145,6 +144,8 @@ def validate_and_inspect_video(
     tmp_path = _write_temp_video(video_bytes)
     cap = None
     try:
+        import cv2
+
         cap = cv2.VideoCapture(str(tmp_path))
         if not cap.isOpened():
             raise VideoValidationError(
@@ -196,6 +197,8 @@ def extract_frames_at_1fps(
     cap = None
     extracted: list[dict[str, Any]] = []
     try:
+        import cv2
+
         cap = cv2.VideoCapture(str(tmp_path))
         if not cap.isOpened():
             raise VideoValidationError("Unable to open video for frame extraction.")
